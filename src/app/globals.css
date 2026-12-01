@@ -48,6 +48,8 @@
   --danger-hover: #b80012;
   --warning: #ff9f0a;
   --success: #248a3d;
+  /* Toggle switches when on (iOS-style green). */
+  --switch-on: #34c759;
 
   --brand: #1d1d1f;
   --brand-ink: #1d1d1f;
@@ -75,6 +77,7 @@
 
 /* Dusk — graphite dark */
 :root[data-theme="DIM"] {
+  --switch-on: #30d158;
   --canvas: #161618;
   --feed: #161618;
   --bg: #1f1f21;
@@ -105,6 +108,7 @@
 
 /* Midnight — true black */
 :root[data-theme="LIGHTS_OUT"] {
+  --switch-on: #30d158;
   --canvas: #000000;
   --feed: #000000;
   --bg: #111112;
@@ -169,6 +173,7 @@
   --color-like: var(--like);
   --color-like-soft: var(--like-soft);
   --color-danger: var(--danger);
+  --color-switch-on: var(--switch-on);
   --color-danger-hover: var(--danger-hover);
   --color-input: var(--input-bg);
   --color-brand: var(--brand);

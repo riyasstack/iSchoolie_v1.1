@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
     // .next/dev/logs/next-development.log. On this setup a restart with an existing log file
     // made the dev watcher react to each write and reload every open tab in a loop.
     mcpServer: false,
+    // A dev server that is killed (crash, restart, stopped task) can leave this cache in a state
+    // where every page load triggers a rebuild and a full reload, endlessly. Dev starts fresh
+    // instead; production builds are unaffected.
+    turbopackFileSystemCacheForDev: false,
   },
   poweredByHeader: false,
   serverExternalPackages: ["sharp", "embedded-postgres", "@prisma/client", "pg"],

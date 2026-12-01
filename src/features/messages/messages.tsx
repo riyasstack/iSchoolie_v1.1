@@ -842,7 +842,7 @@ function Toggle({ label, description, checked, onChange, icon }: { label: string
         <span className="block">{label}</span>
         <span className="block text-sm text-fg2">{description}</span>
       </span>
-      <span className={clsx("relative h-6 w-[42px] shrink-0 rounded-full", checked ? "bg-accent" : "bg-line-strong")}>
+      <span className={clsx("relative h-6 w-[42px] shrink-0 rounded-full", checked ? "bg-switch-on" : "bg-line-strong")}>
         <span className={clsx("absolute top-[2px] h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-[20px]" : "translate-x-[2px]")} />
       </span>
     </button>
