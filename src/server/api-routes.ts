@@ -19,6 +19,7 @@ import * as Media from "./services/media";
 import * as Q from "./services/search";
 import * as A from "./services/account";
 import { createMemberProfile, handleAvailable } from "./auth";
+import { workosApiKeySet, workosMissing } from "./workos";
 import { isMember } from "./viewer";
 import {
   createPostSchema, draftSchema, scheduleSchema, profileSchema, listSchema, momentSchema, messageSchema, altSchema,
@@ -60,7 +61,9 @@ export const routes: RouteDef[] = [
     auth: false,
     handler: async () => {
       await prisma.$queryRaw`SELECT 1`;
-      return { ok: true, mode: env.mode, time: new Date().toISOString() };
+      // Live mode: which sign-in settings are missing (names only, never values).
+      const signIn = env.mode === "live" ? { configured: workosMissing().length === 0, missing: workosMissing(), apiKey: workosApiKeySet() } : undefined;
+      return { ok: true, mode: env.mode, time: new Date().toISOString(), ...(signIn ? { signIn } : {}) };
     },
   },
   // ------------------------------------------------------------------ session
