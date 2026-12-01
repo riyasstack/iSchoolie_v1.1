@@ -36,6 +36,16 @@ async function announce(db: Db, ctx: RequestContext, conversationId: string, typ
 
 const rid = () => crypto.randomUUID().replace(/-/g, "");
 
+/** "…is typing": tells the other active members, nothing is stored. */
+export async function typing(ctx: RequestContext, conversationId: string) {
+  await rateLimit(`typing:${ctx.actor.id}`, 60, 60);
+  const parts = await prisma.participant.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } });
+  if (!parts.some((p) => p.userId === ctx.actor.id)) throw notFound("Conversation");
+  const users = parts.map((p) => p.userId).filter((u) => u !== ctx.actor.id);
+  await publish(prisma, { type: "typing", ws: ctx.workspace.id, users, conversationId, from: ctx.actor.id });
+  return { ok: true };
+}
+
 async function membership(ctx: RequestContext, conversationId: string) {
   const p = await prisma.participant.findUnique({
     where: { conversationId_userId: { conversationId, userId: ctx.actor.id } },

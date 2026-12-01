@@ -56,4 +56,21 @@ describe("realtime fan-out (LISTEN/NOTIFY)", () => {
     await P.setLike(omar, id, true);
     await expect(none).rejects.toThrow("no realtime event");
   });
+
+  it("\"typing\" reaches the other members (not the sender), stores nothing, and needs membership", async () => {
+    const maya = await ctxFor(ws, "maya_learns");
+    const prof = await ctxFor(ws, "prof_lindqvist");
+    const omar = await ctxFor(ws, "omar_runs");
+    const conv = await M.startConversation(maya, ["prof_lindqvist"]);
+    await hub.ensure();
+    const got = nextEvent(prof.actor.id, (e) => e.type === "typing");
+    const self = nextEvent(maya.actor.id, (e) => e.type === "typing", 1500);
+    const before = await prisma.message.count({ where: { conversationId: conv.id } });
+    await M.typing(maya, conv.id);
+    await expect(got).resolves.toMatchObject({ type: "typing", ws, conversationId: conv.id, from: maya.actor.id });
+    await expect(self).rejects.toThrow("no realtime event");
+    expect(await prisma.message.count({ where: { conversationId: conv.id } })).toBe(before);
+    // Someone outside the conversation can't signal (or learn that it exists).
+    await expect(M.typing(omar, conv.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 });

@@ -19,7 +19,7 @@ import { QuotedPost } from "../posts/post-card";
 import { GifPlayer, VideoPlayer } from "../posts/post-media";
 import { EmojiPicker, GifPicker } from "../compose/pickers";
 import { useDialogs } from "../dialogs";
-import { REALTIME_EVENT, useRealtimeConnected } from "../realtime";
+import { REALTIME_EVENT, useRealtimeConnected, type RealtimeDetail } from "../realtime";
 import { inspectVideo } from "@/lib/video";
 import type { ConversationDTO, MediaDTO, MessageDTO, UserDTO } from "@/lib/types";
 
@@ -188,6 +188,8 @@ export function ConversationView({ id }: { id: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const lastSeen = useRef<string | null>(null);
+  // Who is typing right now (user id → when the indicator expires).
+  const [typists, setTypists] = useState<Record<string, number>>({});
 
   // Initial history.
   useEffect(() => {
@@ -195,6 +197,7 @@ export function ConversationView({ id }: { id: string }) {
     setLoading(true);
     setMessages([]);
     setLocal([]);
+    setTypists({});
     get<{ items: MessageDTO[]; hasMore: boolean }>(`/conversations/${id}/messages`)
       .then((r) => {
         if (cancelled) return;
@@ -225,6 +228,12 @@ export function ConversationView({ id }: { id: string }) {
             return [...prev, ...r.items.filter((m) => !seen.has(m.id))];
           });
           setLocal((prev) => prev.filter((l) => !r.items.some((m) => m.clientKey === l.clientKey)));
+          setTypists((prev) => {
+            if (!r.items.some((m) => prev[m.sender.id])) return prev;
+            const next = { ...prev };
+            for (const m of r.items) delete next[m.sender.id];
+            return next;
+          });
           lastSeen.current = r.items.at(-1)!.createdAt;
         }
       } catch {
@@ -242,10 +251,14 @@ export function ConversationView({ id }: { id: string }) {
       }
     };
     const onEvent = (e: Event) => {
-      const d = (e as CustomEvent<{ type: string; conversationId?: string }>).detail;
+      const d = (e as CustomEvent<RealtimeDetail>).detail;
       if (d.conversationId !== id) return;
       if (d.type === "message") void tick();
       if (d.type === "conversation") void refreshLatest();
+      if (d.type === "typing" && d.from) {
+        const from = d.from;
+        setTypists((prev) => ({ ...prev, [from]: Date.now() + 6000 }));
+      }
     };
     window.addEventListener(REALTIME_EVENT, onEvent);
     void tick(); // catch up on anything sent while the stream (re)connected
@@ -266,11 +279,25 @@ export function ConversationView({ id }: { id: string }) {
     }).catch(() => {});
   }, [newestIncoming, visible, id, qc, conv.data?.status]);
 
+  // Typing indicators fade out 6 s after the last "typing" signal.
+  const typingIds = Object.keys(typists).filter((u) => u !== s.actor.id);
+  useEffect(() => {
+    if (!typingIds.length) return;
+    const t = setInterval(() => {
+      const now = Date.now();
+      setTypists((prev) => {
+        const live = Object.entries(prev).filter(([, until]) => until > now);
+        return live.length === Object.keys(prev).length ? prev : Object.fromEntries(live);
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [typingIds.length]);
+
   // Keep scrolled to the bottom when new messages arrive (unless reading history).
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages.length, local.length, loading]);
+  }, [messages.length, local.length, loading, typingIds.length]);
   // Images and videos finish loading after the first scroll; stay pinned to the newest
   // message while content grows, unless the reader has scrolled up into history.
   useEffect(() => {
@@ -404,6 +431,7 @@ export function ConversationView({ id }: { id: string }) {
             )}
           </div>
         ))}
+        {c && typingIds.length > 0 && <TypingBubble users={c.participants.filter((p) => typingIds.includes(p.id))} group={c.kind === "GROUP"} />}
       </div>
       {c && c.status === "REQUEST" ? (
         <div className="border-t border-line p-4 text-center">
@@ -519,8 +547,36 @@ function MessageBubble({ m, mine, group, showDate, onHidden, onReplace, onReport
   );
 }
 
+/** Three bouncing dots under the other person's avatar, like a message being written. */
+function TypingBubble({ users, group }: { users: ConversationDTO["participants"]; group: boolean }) {
+  if (!users.length) return null;
+  const names = users.map((u) => u.displayName).join(", ");
+  return (
+    <div className="my-1 flex items-end gap-2" data-testid="typing-indicator">
+      <Avatar user={users[0]} size={32} />
+      <div className="flex flex-col items-start">
+        {group && <span className="mb-0.5 text-xs text-fg2">{names}</span>}
+        <div role="status" aria-label={`${names} ${users.length > 1 ? "are" : "is"} typing`} className="flex h-10 items-center gap-1 rounded-3xl rounded-bl-md bg-subtle px-4">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-2 w-2 rounded-full bg-fg2 motion-safe:animate-bounce" style={{ animationDelay: `${i * 150}ms` }} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MessageComposer({ conversationId, initialDraft, onSend }: { conversationId: string; initialDraft: string; onSend: (m: LocalMsg) => void }) {
+  const live = useSession().realtime !== "off";
   const [text, setText] = useState(initialDraft);
+  // "…is typing" for the others: at most one signal every 2.5 s while the text changes.
+  const lastTyping = useRef(0);
+  const signalTyping = () => {
+    const now = Date.now();
+    if (!live || now - lastTyping.current < 2500) return;
+    lastTyping.current = now;
+    post(`/conversations/${conversationId}/typing`).catch(() => {});
+  };
   const [media, setMedia] = useState<MediaDTO | null>(null);
   const [uploading, setUploading] = useState<{ progress: number; abort: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -543,6 +599,7 @@ function MessageComposer({ conversationId, initialDraft, onSend }: { conversatio
   const submit = () => {
     if (!canSend) return;
     onSend({ clientKey: newClientKey(), text, media: media ? [media] : [], sharedPostId: null, status: "pending", createdAt: new Date().toISOString() });
+    lastTyping.current = 0;
     setText("");
     setMedia(null);
     patch(`/conversations/${conversationId}`, { draft: "" }).catch(() => {});
@@ -595,7 +652,10 @@ function MessageComposer({ conversationId, initialDraft, onSend }: { conversatio
             ref={ta}
             value={text}
             rows={1}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (e.target.value.trim()) signalTyping();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();

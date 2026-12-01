@@ -313,6 +313,8 @@ export interface SessionDTO {
   account: { email: string | null; emailVerified: boolean } | null;
   /** Live mode: whether sign-in is configured (sign-in UI available). */
   authEnabled: boolean;
+  /** How live updates reach the browser: Ably (hosted), SSE (self-hosted) or polling only. */
+  realtime: "ably" | "sse" | "off";
   actor: UserDTO & { isProtected: boolean; dmPolicy: "EVERYONE" | "FOLLOWING" };
   workspace: { id: string; createdAt: string; expiresAt: string | null; retentionDays: number };
   capabilities: { switchActor: boolean; resetWorkspace: boolean };

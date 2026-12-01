@@ -1,5 +1,13 @@
 /**
- * Realtime fan-out: PostgreSQL LISTEN/NOTIFY → per-process subscribers → SSE.
+ * Realtime fan-out, through one of two transports:
+ *
+ * Ably (when ABLY_API_KEY is set — e.g. on Vercel, where functions can't hold connections):
+ *   each member's browser subscribes to its own private channel "isc:<workspace>:<user id>"
+ *   with a short-lived token that allows subscribing to that channel only (/api/realtime/token).
+ *   The server publishes over Ably's REST API after the response is sent — i.e. after the
+ *   write committed — so a recipient's refetch always finds the new data.
+ *
+ * PostgreSQL LISTEN/NOTIFY → per-process subscribers → SSE (self-hosted and local):
  *
  * - Writers call `publish(tx, event)` inside their transaction; PostgreSQL delivers
  *   the notification only on commit, so clients never hear about rolled-back writes.
@@ -11,6 +19,7 @@
  *   trigger a refetch that is authorized as the current actor).
  */
 import { Client } from "pg";
+import { after } from "next/server";
 import { runtimeDatabaseUrl } from "./db-url";
 import type { Db } from "./db";
 import { log } from "./log";
@@ -21,10 +30,67 @@ export type RealtimeEvent =
   | { type: "message"; ws: string; users: string[]; conversationId: string }
   | { type: "conversation"; ws: string; users: string[]; conversationId: string }
   | { type: "read"; ws: string; users: string[]; conversationId: string }
+  | { type: "typing"; ws: string; users: string[]; conversationId: string; from: string }
   | { type: "notification"; ws: string; users: string[] };
+
+/** "ably" (hosted, works on serverless), "sse" (LISTEN/NOTIFY + EventSource) or "off" (polling only). */
+export function realtimeTransport(): "ably" | "sse" | "off" {
+  if (process.env.ABLY_API_KEY?.trim()) return "ably";
+  return process.env.REALTIME === "off" ? "off" : "sse";
+}
+
+/** The private channel a member's browser listens on. */
+export const ablyChannel = (ws: string, userId: string) => `isc:${ws}:${userId}`;
+
+/** What a browser receives: ids only, never content. */
+function wirePayload(e: RealtimeEvent): Record<string, string> {
+  if (e.type === "notification") return {};
+  if (e.type === "typing") return { conversationId: e.conversationId, from: e.from };
+  return { conversationId: e.conversationId };
+}
+
+let ablyRest: Promise<import("ably").Rest> | null = null;
+function ably() {
+  ablyRest ??= import("ably").then(({ Rest }) => new Rest({ key: process.env.ABLY_API_KEY! }));
+  return ablyRest;
+}
+
+async function publishToAbly(e: RealtimeEvent) {
+  try {
+    await (await ably()).batchPublish({
+      channels: e.users.map((u) => ablyChannel(e.ws, u)),
+      messages: [{ name: e.type, data: JSON.stringify(wirePayload(e)) }],
+    });
+  } catch (err) {
+    log("warn", "realtime_ably_publish_failed", { type: e.type, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** A token request letting this member subscribe to their own channel only (1 hour). */
+export async function ablyTokenRequest(ws: string, userId: string) {
+  return (await ably()).auth.createTokenRequest({
+    clientId: userId,
+    capability: { [ablyChannel(ws, userId)]: ["subscribe"] },
+    ttl: 60 * 60 * 1000,
+  });
+}
+
+/** Runs after the response is sent (so after the request's writes committed); immediately outside a request. */
+function afterResponse(fn: () => Promise<void>) {
+  try {
+    after(fn);
+  } catch {
+    void fn();
+  }
+}
 
 export async function publish(db: Db, event: RealtimeEvent) {
   if (!event.users.length) return;
+  if (realtimeTransport() === "ably") {
+    afterResponse(() => publishToAbly(event));
+    return;
+  }
+  if (realtimeTransport() === "off") return;
   const payload = JSON.stringify(event);
   if (payload.length > 7500) {
     // pg_notify payloads are limited to 8000 bytes; split recipients if ever needed.
@@ -120,7 +186,7 @@ export function sseResponse(actorId: string, workspaceId: string, signal: AbortS
   // Serverless hosts can't hold a LISTEN connection or long-lived streams through a
   // transaction pooler. REALTIME=off answers 204, which tells EventSource not to
   // reconnect; the client then relies on its polling fallback.
-  if (process.env.REALTIME === "off") return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+  if (realtimeTransport() !== "sse") return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   const enc = new TextEncoder();
   let unsubscribe = () => {};
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -137,8 +203,7 @@ export function sseResponse(actorId: string, workspaceId: string, signal: AbortS
       send(`retry: 3000\n\n`);
       unsubscribe = hub.subscribe(actorId, (e) => {
         if (e.ws !== workspaceId) return;
-        const data = e.type === "notification" ? {} : { conversationId: e.conversationId };
-        send(`event: ${e.type}\ndata: ${JSON.stringify(data)}\n\n`);
+        send(`event: ${e.type}\ndata: ${JSON.stringify(wirePayload(e))}\n\n`);
       });
       await hub.ensure();
       send(`event: ready\ndata: {}\n\n`);

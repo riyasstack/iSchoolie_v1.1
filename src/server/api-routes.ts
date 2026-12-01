@@ -6,7 +6,7 @@ import { AppError } from "./errors";
 import { prisma } from "./db";
 import { env } from "./env";
 import { SESSION_COOKIE } from "@/lib/session-token";
-import { sseResponse } from "./realtime";
+import { ablyTokenRequest, realtimeTransport, sseResponse } from "./realtime";
 import * as S from "./services/workspace";
 import * as P from "./services/posts";
 import * as T from "./services/timelines";
@@ -104,6 +104,15 @@ export const routes: RouteDef[] = [
   { method: "GET", pattern: "/session", handler: ({ ctx }) => A.getSession(ctx) },
   { method: "GET", pattern: "/session/badges", handler: ({ ctx }) => A.badges(ctx) },
   { method: "GET", pattern: "/stream", handler: async ({ ctx, req }) => sseResponse(ctx.actor.id, ctx.workspace.id, req.signal) },
+  // Ably: a token request for the member's own private channel (subscribe only).
+  {
+    method: "GET",
+    pattern: "/realtime/token",
+    handler: async ({ ctx }) => {
+      if (realtimeTransport() !== "ably") throw new AppError("NOT_FOUND", "Realtime isn't hosted on Ably here.");
+      return ablyTokenRequest(ctx.workspace.id, ctx.actor.id);
+    },
+  },
   { method: "GET", pattern: "/session/identities", handler: ({ ctx }) => U.demoIdentities(ctx) },
   {
     method: "POST",
@@ -284,6 +293,7 @@ export const routes: RouteDef[] = [
   },
   { method: "POST", pattern: "/conversations/:id/messages", handler: async ({ ctx, params, json }) => M.sendMessage(ctx, idSchema.parse(params.id), await json(messageSchema)) },
   { method: "POST", pattern: "/conversations/:id/read", handler: ({ ctx, params }) => M.markRead(ctx, idSchema.parse(params.id)) },
+  { method: "POST", pattern: "/conversations/:id/typing", handler: ({ ctx, params }) => M.typing(ctx, idSchema.parse(params.id)) },
   { method: "POST", pattern: "/conversations/:id/request", handler: async ({ ctx, params, json }) => M.respondToRequest(ctx, idSchema.parse(params.id), (await json(z.object({ action: z.enum(["accept", "delete"]) }))).action) },
   { method: "POST", pattern: "/conversations/:id/members", handler: async ({ ctx, params, json }) => M.addMembers(ctx, idSchema.parse(params.id), (await json(handleList)).handles) },
   { method: "DELETE", pattern: "/conversations/:id/members/:handle", handler: ({ ctx, params }) => M.removeMember(ctx, idSchema.parse(params.id), params.handle) },

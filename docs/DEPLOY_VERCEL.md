@@ -55,6 +55,7 @@ Secrets (type *Secret*, added by the project owner — never committed or pasted
 | `WORKOS_API_KEY` | WorkOS Production API key (`sk_live_…`): password changes from Settings, account import |
 | `WORKOS_COOKIE_PASSWORD` | 32+ random characters (encrypts the session cookie; changing it signs everyone out) |
 | `CRON_SECRET` | optional, for the daily cron (`/api/cron/jobs`) |
+| `ABLY_API_KEY` | live messages, typing and read receipts in real time: an API key from an [Ably](https://ably.com) app (free tier is enough to start). Without it, chats update by polling |
 
 For **Preview** (staging) use a separate database and the WorkOS **Staging** environment's
 keys, with `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = the preview's stable URL + `/auth/callback`.

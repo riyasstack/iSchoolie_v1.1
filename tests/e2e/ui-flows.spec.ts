@@ -232,6 +232,25 @@ test("realtime: a message sent elsewhere appears without waiting for the fallbac
   expect(ms).toBeLessThan(10_000);
 });
 
+test("realtime: the other person's typing shows as a bubble, then their message replaces it", async ({ page }) => {
+  const { execFileSync } = await import("node:child_process");
+  await openApp(page, "/messages");
+  const session = await api<{ workspace: { id: string } }>(page.request, "GET", "/session");
+  const inbox = await api<{ id: string; name: string | null; participants: { handle: string }[] }[]>(page.request, "GET", "/conversations?box=inbox");
+  const conv = inbox.find((c) => c.participants.some((p) => p.handle === "prof_lindqvist") && !c.name)!;
+  await page.goto(`/messages/${conv.id}`);
+  await expect(page.locator("html")).toHaveAttribute("data-realtime", "connected");
+  const as = (arg: string) => execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "tests/e2e/helpers/send-as.ts", session.workspace.id, conv.id, "prof_lindqvist", arg], { stdio: "inherit" });
+  as("--typing");
+  const bubble = page.getByTestId("typing-indicator");
+  await expect(bubble).toBeVisible({ timeout: 8_000 });
+  await expect(bubble.getByRole("status")).toHaveAccessibleName(/is typing$/);
+  const text = `Typed then sent ${rand()}`;
+  as(text);
+  await expect(page.getByRole("log").getByText(text)).toBeVisible({ timeout: 8_000 });
+  await expect(bubble).toHaveCount(0);
+});
+
 test("video upload captures a poster frame in the browser", async ({ page }) => {
   const { readFileSync } = await import("node:fs");
   await openApp(page, "/compose/post");

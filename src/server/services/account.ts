@@ -2,6 +2,7 @@ import { prisma } from "../db";
 import type { RequestContext } from "../context";
 import { isMember } from "../viewer";
 import { workosConfigured } from "../workos";
+import { realtimeTransport } from "../realtime";
 import { env } from "../env";
 import { invalid, notFound } from "../errors";
 import { rateLimit } from "../ratelimit";
@@ -63,6 +64,7 @@ export async function getSession(ctx: RequestContext): Promise<SessionDTO> {
     viewer: ctx.viewer ?? "member",
     account: ctx.auth ? { email: ctx.auth.email, emailVerified: ctx.auth.emailVerified } : null,
     authEnabled: ctx.mode === "live" && workosConfigured(),
+    realtime: realtimeTransport(),
     workspace: { id: ctx.workspace.id, createdAt: ctx.workspace.createdAt.toISOString(), expiresAt: ctx.workspace.expiresAt?.toISOString() ?? null, retentionDays: env.retentionDays },
     capabilities: ctx.capabilities,
   } as const;
