@@ -6,18 +6,18 @@
  * Demo mode: an opaque, HMAC-signed, HttpOnly session cookie maps to a DemoSession
  * row (stored as a SHA-256 hash), which names the workspace and current actor.
  *
- * Live mode: Supabase Auth session cookies (refreshed by the proxy) are verified with
- * `getClaims()` and mapped to a profile in the LIVE workspace (src/server/auth.ts).
- * Without a session the viewer is a read-only guest. See AUTH_INTEGRATION.md.
+ * Live mode: WorkOS AuthKit verifies (and refreshes) the session in src/proxy.ts before the
+ * request reaches any page or route; the WorkOS user is mapped to a profile in the LIVE
+ * workspace (src/server/auth.ts). Without a session the viewer is a read-only guest.
+ * See AUTH_INTEGRATION.md.
  */
 import { cookies } from "next/headers";
 import { prisma } from "./db";
 import { env } from "./env";
 import { AppError } from "./errors";
 import { SESSION_COOKIE, hashToken, verifyCookie } from "@/lib/session-token";
-import { supabaseConfigured } from "@/lib/supabase/config";
-import { supabaseServer } from "@/lib/supabase/server";
-import { contextFromClaims, type AuthClaims } from "./auth";
+import { signedInAccount, workosConfigured } from "./workos";
+import { contextFromAccount } from "./auth";
 
 export interface Capabilities {
   /** Demo-only: switch between seeded identities inside this workspace. */
@@ -35,8 +35,8 @@ export interface RequestContext {
   sessionHash?: string;
   /** Live mode: member (default when absent), signed-in-but-not-onboarded, or read-only guest. */
   viewer?: "member" | "onboarding" | "guest";
-  /** Live mode: the verified Supabase identity. */
-  auth?: { subject: string; email: string | null; providers: string[]; suggestion?: { displayName: string; handle: string } };
+  /** Live mode: the signed-in account (WorkOS user id and email). */
+  auth?: { subject: string; email: string | null; emailVerified: boolean; suggestion?: { displayName: string; handle: string } };
 }
 
 export { isMember } from "./viewer";
@@ -98,15 +98,12 @@ async function resolveDemoContext(): Promise<RequestContext> {
 }
 
 /**
- * Live mode: verify the Supabase session and map it to a profile. Never falls back to
- * demo mode; if Supabase isn't configured, private access is refused.
+ * Live mode: verify the session and map it to a profile. Never falls back to demo mode; if
+ * sign-in isn't configured, private access is refused.
  */
 async function resolveLiveContext(): Promise<RequestContext> {
-  if (!supabaseConfigured()) {
-    throw new AppError("AUTH_NOT_CONFIGURED", "Live mode requires Supabase settings. See AUTH_INTEGRATION.md.");
-  }
-  const supabase = await supabaseServer();
-  // getClaims() verifies the JWT (locally with the project's signing keys when available).
-  const { data } = await supabase.auth.getClaims();
-  return contextFromClaims((data?.claims as AuthClaims | undefined) ?? null);
+  // Without the WorkOS settings nobody can sign in, but the network stays readable: everyone is
+  // a read-only guest (startup logs name what's missing; /signin explains it).
+  if (!workosConfigured()) return contextFromAccount(null);
+  return contextFromAccount(await signedInAccount());
 }

@@ -184,6 +184,8 @@ export async function deleteUnattached(ctx: RequestContext, id: string) {
 }
 
 /** Authorizes and streams a media object, with HTTP Range support for video seeking. */
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
+
 export async function serveMedia(ctx: RequestContext, id: string, variant: string | null, rangeHeader: string | null): Promise<Response> {
   const ws = ctx.workspace.id;
   const m = await prisma.mediaAsset.findFirst({
@@ -228,7 +230,9 @@ export async function serveMedia(ctx: RequestContext, id: string, variant: strin
   const range = rangeHeader?.match(/^bytes=(\d*)-(\d*)$/);
   if (range && (range[1] || range[2])) {
     let start = range[1] ? parseInt(range[1], 10) : obj.size - parseInt(range[2], 10);
-    let end = range[1] && range[2] ? parseInt(range[2], 10) : obj.size - 1;
+    // Open-ended ranges ("bytes=N-", what video players send) get at most 4 MB per response,
+    // so every response stays under serverless response-size limits; players ask for more.
+    let end = range[1] && range[2] ? parseInt(range[2], 10) : range[1] ? start + MAX_RANGE_BYTES - 1 : obj.size - 1;
     start = Math.max(0, start);
     end = Math.min(obj.size - 1, end);
     if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${obj.size}` } });
@@ -258,4 +262,89 @@ export async function pickBundledGif(ctx: RequestContext, file: string, scope: "
     data: { workspaceId: ctx.workspace.id, ownerId: ctx.actor.id, kind: "GIF", scope, mime: "image/gif", storageKey: `seed/gifs/${g.file}`, width: 320, height: 240, bytes: 0, alt: g.alt },
   });
   return toMediaDTO(row);
+}
+
+// ------------------------------------------------------------------ uploads in parts
+//
+// Hosts like Vercel cap a request body at 4.5 MB, below the GIF (15 MB) and video (40 MB)
+// limits. Larger files are sent in 4 MB parts: start → parts (any order, retryable) →
+// complete. Parts wait in storage under ws/<workspace>/uploads/<id>/ (so deleting a
+// workspace removes them); completing reassembles the file and runs the exact same checks
+// and processing as a single-request upload, then deletes the parts.
+
+/** Bytes per part; every request stays well under 4.5 MB including headers. */
+export const UPLOAD_PART_SIZE = 4 * 1024 * 1024;
+const UPLOAD_TTL_MS = 60 * 60 * 1000;
+
+const partPrefix = (workspaceId: string, uploadId: string) => `ws/${workspaceId}/uploads/${uploadId}`;
+
+export async function startPartedUpload(ctx: RequestContext, size: number) {
+  await rateLimit(`upload-start:${ctx.actor.id}`, 60, 600, "Too many uploads. Try again in a few minutes.");
+  if (!Number.isInteger(size) || size <= 0) throw invalid("Choose a file to upload.");
+  if (size > LIMITS.VIDEO) throw new AppError("PAYLOAD_TOO_LARGE", "Files must be 40 MB or smaller.");
+  const live = ctx.mode === "live";
+  const used = await prisma.mediaAsset.aggregate({ where: { workspaceId: ctx.workspace.id, ...(live ? { ownerId: ctx.actor.id } : {}) }, _sum: { bytes: true } });
+  if ((used._sum.bytes ?? 0) + size > 300 * 1024 * 1024) {
+    throw new AppError("PAYLOAD_TOO_LARGE", live ? "You’ve reached your 300 MB upload limit. Delete some uploads to add more." : "This demo workspace has reached its 300 MB storage limit. Delete some uploads or reset the demo.");
+  }
+  // At most a few unfinished uploads per person (abandoned ones expire after an hour).
+  const open = await prisma.mediaUpload.count({ where: { workspaceId: ctx.workspace.id, ownerId: ctx.actor.id, expiresAt: { gt: new Date() } } });
+  if (open >= 5) throw new AppError("RATE_LIMITED", "Finish or cancel your other uploads first.");
+  const parts = Math.ceil(size / UPLOAD_PART_SIZE);
+  const row = await prisma.mediaUpload.create({
+    data: { workspaceId: ctx.workspace.id, ownerId: ctx.actor.id, size, parts, expiresAt: new Date(Date.now() + UPLOAD_TTL_MS) },
+  });
+  return { id: row.id, partSize: UPLOAD_PART_SIZE, parts };
+}
+
+async function ownUpload(ctx: RequestContext, id: string) {
+  const u = await prisma.mediaUpload.findFirst({ where: { id, workspaceId: ctx.workspace.id, ownerId: ctx.actor.id } });
+  if (!u || u.expiresAt < new Date()) throw notFound("That upload");
+  return u;
+}
+
+export async function putUploadPart(ctx: RequestContext, id: string, index: number, req: Request) {
+  const u = await ownUpload(ctx, id);
+  if (!Number.isInteger(index) || index < 0 || index >= u.parts) throw invalid("Unknown upload part.");
+  const expected = index === u.parts - 1 ? u.size - UPLOAD_PART_SIZE * (u.parts - 1) : UPLOAD_PART_SIZE;
+  const declared = Number(req.headers.get("content-length") ?? NaN);
+  if (Number.isFinite(declared) && declared !== expected) throw invalid("That upload part has the wrong size.");
+  const buf = Buffer.from(await req.arrayBuffer());
+  if (buf.length !== expected) throw invalid("That upload part has the wrong size.");
+  await storage().put(`${partPrefix(u.workspaceId, u.id)}/${index}`, buf);
+  await prisma.mediaUpload.update({ where: { id: u.id }, data: { received: { increment: 1 } } });
+  return { part: index };
+}
+
+export async function completePartedUpload(
+  ctx: RequestContext,
+  id: string,
+  opts: { scope: string; alt?: string; width?: number; height?: number; durationMs?: number; poster?: File },
+) {
+  const u = await ownUpload(ctx, id);
+  try {
+    const chunks: Buffer[] = [];
+    for (let i = 0; i < u.parts; i++) {
+      const obj = await storage().get(`${partPrefix(u.workspaceId, u.id)}/${i}`);
+      if (!obj) throw invalid(`Part ${i + 1} of ${u.parts} didn’t arrive. Try the upload again.`);
+      chunks.push(Buffer.from(await new Response(obj.stream()).arrayBuffer()));
+    }
+    const data = Buffer.concat(chunks);
+    if (data.length !== u.size) throw invalid("The upload is incomplete. Try it again.");
+    return await upload(ctx, new File([data], "upload"), opts);
+  } finally {
+    await discardUpload(u.workspaceId, u.id);
+  }
+}
+
+async function discardUpload(workspaceId: string, id: string) {
+  await storage().deletePrefix(partPrefix(workspaceId, id));
+  await prisma.mediaUpload.deleteMany({ where: { id } });
+}
+
+/** Removes abandoned parted uploads (run by the cleanup job). */
+export async function purgeExpiredUploads(limit = 50): Promise<number> {
+  const stale = await prisma.mediaUpload.findMany({ where: { expiresAt: { lt: new Date() } }, take: limit, select: { id: true, workspaceId: true } });
+  for (const u of stale) await discardUpload(u.workspaceId, u.id);
+  return stale.length;
 }

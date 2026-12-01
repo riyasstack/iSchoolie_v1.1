@@ -153,6 +153,22 @@ describe("db adapter specifics", () => {
     await s.deletePrefix(root);
     expect(await prisma.storedObject.count({ where: { key: { startsWith: root } } })).toBe(0);
   });
+
+  it("streams large objects in 1 MB reads, including ranges that cross read boundaries", async () => {
+    const s = createDbStorage(localStorage);
+    const key = `ws/dbtest-${Math.random().toString(36).slice(2, 8)}/big.bin`;
+    const data = Buffer.alloc(2.5 * 1024 * 1024 + 17);
+    for (let i = 0; i < data.length; i++) data[i] = (i * 31 + 7) & 0xff;
+    await s.put(key, data);
+    const obj = (await s.get(key))!;
+    const whole = Buffer.from(await new Response(obj.stream()).arrayBuffer());
+    expect(whole.equals(data)).toBe(true);
+    const start = 1024 * 1024 - 5;
+    const end = 2 * 1024 * 1024 + 9;
+    const part = Buffer.from(await new Response(obj.stream({ start, end })).arrayBuffer());
+    expect(part.equals(data.subarray(start, end + 1))).toBe(true);
+    await s.delete(key);
+  });
 });
 
 describe("profile photo upload with STORAGE_DRIVER=db", () => {

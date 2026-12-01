@@ -1,8 +1,10 @@
 /**
  * Postgres storage adapter (STORAGE_DRIVER=db): file bytes live in the StoredObject table
- * of the app's own database. For hosting without object storage (e.g. Vercel + Supabase
- * Postgres without S3 keys). Uploads are already capped (images 5 MB, re-encoded and
- * resized), so rows stay small. Delivery stays behind /api/media/:id, as with every adapter.
+ * of the app's own database, for hosting without object storage (e.g. Vercel + a hosted
+ * PostgreSQL). Uploads are capped (images 5 MB re-encoded, GIFs 15 MB, videos 40 MB) and
+ * the column is stored uncompressed (migration stored_object_external_storage) so reading a
+ * byte range doesn't decompress the whole file. Delivery stays behind /api/media/:id, as
+ * with every adapter.
  * Keys starting with "seed/" resolve read-only to the bundled seed media.
  */
 import { prisma } from "../db";
@@ -11,6 +13,9 @@ import type { StorageAdapter, StoredObject } from "./index";
 function validKey(key: string) {
   if (!key || key.includes("..") || key.startsWith("/")) throw new Error("invalid storage key");
 }
+
+/** Bytes per database read when streaming a file out. */
+const READ_CHUNK = 1024 * 1024;
 
 export function createDbStorage(seed: StorageAdapter): StorageAdapter {
   return {
@@ -32,20 +37,23 @@ export function createDbStorage(seed: StorageAdapter): StorageAdapter {
       return {
         size: row.size,
         stream: (range) => {
-          // Read lazily, and only the requested byte range (Postgres substring is 1-based).
-          let started = false;
+          // Read lazily, 1 MB per query, and only the requested byte range (Postgres
+          // substring is 1-based). Large files are streamed, never held in memory whole.
+          const end = range ? range.end : row.size - 1;
+          let pos = range ? range.start : 0;
           return new ReadableStream<Uint8Array>({
             async pull(controller) {
-              if (started) return;
-              started = true;
+              if (pos > end) {
+                controller.close();
+                return;
+              }
               try {
-                const start = range ? range.start : 0;
-                const length = range ? range.end - range.start + 1 : row.size;
+                const length = Math.min(READ_CHUNK, end - pos + 1);
                 const rows = await prisma.$queryRaw<{ chunk: Uint8Array }[]>`
-                  SELECT substring("data" FROM ${start + 1}::int FOR ${length}::int) AS chunk FROM "StoredObject" WHERE "key" = ${key}`;
+                  SELECT substring("data" FROM ${pos + 1}::int FOR ${length}::int) AS chunk FROM "StoredObject" WHERE "key" = ${key}`;
                 if (!rows[0]) throw new Error("storage object disappeared");
                 controller.enqueue(new Uint8Array(rows[0].chunk));
-                controller.close();
+                pos += length;
               } catch (e) {
                 controller.error(e);
               }

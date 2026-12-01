@@ -1,21 +1,22 @@
 /**
- * Live mode (Supabase Auth): claims → viewer mapping, onboarding, and read-only guest
- * gating through the real API dispatcher. Supabase JWT verification itself is
- * Supabase's job; here verified claims are injected exactly as getClaims() returns them.
+ * Live mode: signed-in account → viewer mapping, onboarding, and read-only guest gating
+ * through the real API dispatcher. Session verification itself is WorkOS AuthKit's job
+ * (covered end to end, against a local WorkOS stand-in, in tests/e2e/live-auth.spec.ts);
+ * here the verified account is injected exactly as resolveLiveContext passes it on.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/server/db";
 import { seedWorkspace } from "@/server/seed/seeder";
-import { contextFromClaims, createMemberProfile, handleAvailable, liveWorkspace, suggestionsFromClaims, type AuthClaims } from "@/server/auth";
+import { AUTH_PROVIDER, contextFromAccount, createMemberProfile, handleAvailable, liveWorkspace, suggestionsFor, type SignedInAccount } from "@/server/auth";
 import { createDispatcher } from "@/server/http";
 import { routes, GUEST_READ_ROUTES } from "@/server/api-routes";
 import { expectCode, key } from "./helpers";
 import type { RequestContext } from "@/server/context";
 
 let wsId: string;
-let claims: AuthClaims | null = null;
-const dispatch = createDispatcher(routes, { resolve: () => contextFromClaims(claims) });
+let account: SignedInAccount | null = null;
+const dispatch = createDispatcher(routes, { resolve: () => contextFromAccount(account) });
 const ORIGIN = "http://localhost:3000";
 
 function call(method: string, path: string, body?: unknown) {
@@ -34,7 +35,7 @@ async function json(res: Response) {
   return (await res.json()) as { data?: any; error?: { code: string; message: string } };
 }
 
-const sub = () => crypto.randomUUID();
+const acct = (email = `${crypto.randomUUID().slice(0, 8)}@example.test`, name = "", emailVerified = true): SignedInAccount => ({ id: `user_${crypto.randomUUID()}`, email, emailVerified, name });
 
 beforeAll(async () => {
   const ws = await liveWorkspace();
@@ -47,30 +48,84 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-describe("viewer resolution from Supabase claims", () => {
-  it("no claims → read-only guest in the LIVE workspace", async () => {
-    const ctx = await contextFromClaims(null);
+describe("viewer resolution from the signed-in account", () => {
+  it("no account → read-only guest in the LIVE workspace", async () => {
+    const ctx = await contextFromAccount(null);
     expect(ctx.viewer).toBe("guest");
     expect(ctx.mode).toBe("live");
     expect(ctx.workspace.kind).toBe("LIVE");
     expect(ctx.capabilities).toEqual({ switchActor: false, resetWorkspace: false });
   });
 
-  it("verified user without a profile → onboarding, with suggestions from the provider profile", async () => {
-    const c: AuthClaims = { sub: sub(), email: "ada@example.test", user_metadata: { full_name: "Ada L.", user_name: "Ada-Lovelace" }, app_metadata: { provider: "github", providers: ["github"] } };
-    const ctx = await contextFromClaims(c);
+  it("signed-in account without a profile → onboarding, with suggestions from the account", async () => {
+    const c = acct("Ada.Lovelace@example.test", "Ada L.");
+    const ctx = await contextFromAccount(c);
     expect(ctx.viewer).toBe("onboarding");
-    expect(ctx.auth?.providers).toEqual(["github"]);
+    expect(ctx.auth?.subject).toBe(c.id);
     expect(ctx.auth?.suggestion).toEqual({ displayName: "Ada L.", handle: "ada_lovelace" });
-    expect(suggestionsFromClaims({ sub: "x", email: "a@b.c" }).handle).toBe("");
+    expect(suggestionsFor({ email: "a@b.c" }).handle).toBe("");
+    expect(suggestionsFor({ name: "", email: "sam.k@example.test" })).toEqual({ displayName: "sam.k", handle: "sam_k" });
+  });
+
+  it("a profile is linked to its WorkOS user: (provider \"workos\", subject = WorkOS user id)", async () => {
+    const c = acct("migrated@example.test", "Migrated Person");
+    const r = await createMemberProfile(c, { handle: `g${key().slice(0, 10)}`, displayName: "Migrated Person" });
+    const link = await prisma.authIdentity.findFirstOrThrow({ where: { subject: c.id } });
+    expect(link.provider).toBe(AUTH_PROVIDER);
+    // A row still labelled "supabase" isn't honoured for an account WorkOS hasn't verified.
+    await prisma.authIdentity.update({ where: { id: link.id }, data: { provider: "supabase" } });
+    expect((await contextFromAccount({ ...c, emailVerified: false })).viewer).toBe("onboarding");
+    await prisma.authIdentity.update({ where: { id: link.id }, data: { provider: AUTH_PROVIDER } });
+    const ctx = await contextFromAccount(c);
+    expect(ctx.viewer).toBe("member");
+    expect(ctx.actor.handle).toBe(r.handle);
+  });
+
+  it("an account imported from Supabase claims its old profile at first sign-in, once", async () => {
+    const supabaseId = crypto.randomUUID();
+    const owner = acct("claim@example.test", "Claim Me");
+    const r = await createMemberProfile(owner, { handle: `c${key().slice(0, 10)}`, displayName: "Claim Me" });
+    // The profile as production has it today: linked to the Supabase account.
+    await prisma.authIdentity.update({ where: { provider_subject: { provider: AUTH_PROVIDER, subject: owner.id } }, data: { provider: "supabase", subject: supabaseId } });
+    // An unverified WorkOS sign-up with the same email doesn't reach it.
+    expect((await contextFromAccount(acct("claim@example.test", "Claim Me", false))).viewer).toBe("onboarding");
+    // The imported WorkOS user (external_id = the Supabase id) gets the profile; the link is relabelled.
+    const imported: SignedInAccount = { ...acct("claim@example.test", "Claim Me"), externalId: supabaseId };
+    const ctx = await contextFromAccount(imported);
+    expect(ctx.viewer).toBe("member");
+    expect(ctx.actor.handle).toBe(r.handle);
+    expect(await prisma.authIdentity.findFirstOrThrow({ where: { userId: ctx.actor.id } })).toMatchObject({ provider: AUTH_PROVIDER, subject: imported.id });
+    expect((await contextFromAccount(imported)).actor.handle).toBe(r.handle);
+    // Claimed once: another account carrying the same external id gets nothing.
+    expect((await contextFromAccount({ ...acct(), externalId: supabaseId })).viewer).toBe("onboarding");
+  });
+
+  it("without an import, a verified WorkOS email claims the one Supabase-era profile with that email", async () => {
+    const email = `old-${key().slice(0, 8)}@example.test`;
+    const owner = acct(email, "Old Member");
+    const r = await createMemberProfile(owner, { handle: `o${key().slice(0, 10)}`, displayName: "Old Member" });
+    await prisma.authIdentity.update({ where: { provider_subject: { provider: AUTH_PROVIDER, subject: owner.id } }, data: { provider: "supabase", subject: crypto.randomUUID() } });
+    expect((await contextFromAccount(acct(email.toUpperCase(), "Old Member", false))).viewer).toBe("onboarding");
+    const ctx = await contextFromAccount(acct(email.toUpperCase(), "Old Member"));
+    expect(ctx.viewer).toBe("member");
+    expect(ctx.actor.handle).toBe(r.handle);
+
+    // Two Supabase-era profiles with one email: ambiguous, nobody gets either.
+    const dupEmail = `dup-${key().slice(0, 8)}@example.test`;
+    for (const n of [1, 2]) {
+      const o = acct(dupEmail, `Dup ${n}`);
+      await createMemberProfile(o, { handle: `d${n}${key().slice(0, 9)}`, displayName: `Dup ${n}` });
+      await prisma.authIdentity.update({ where: { provider_subject: { provider: AUTH_PROVIDER, subject: o.id } }, data: { provider: "supabase", subject: crypto.randomUUID() } });
+    }
+    expect((await contextFromAccount(acct(dupEmail))).viewer).toBe("onboarding");
   });
 
   it("onboarding creates exactly one profile per identity; then the viewer is a member", async () => {
-    const c: AuthClaims = { sub: sub(), email: "new@example.test" };
+    const c = acct("new@example.test");
     const handle = `m${key().slice(0, 10)}`;
     const r = await createMemberProfile(c, { handle, displayName: "  New   Member " });
     expect(r.handle).toBe(handle);
-    const ctx = await contextFromClaims(c);
+    const ctx = await contextFromAccount(c);
     expect(ctx.viewer).toBe("member");
     expect(ctx.actor.handle).toBe(handle);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: ctx.actor.id }, include: { authIdentity: true, preferences: true } });
@@ -82,9 +137,11 @@ describe("viewer resolution from Supabase claims", () => {
   });
 
   it("rejects taken, reserved and malformed usernames", async () => {
-    await expectCode(createMemberProfile({ sub: sub() }, { handle: "maya_learns", displayName: "Copy" }), "CONFLICT");
-    await expectCode(createMemberProfile({ sub: sub() }, { handle: "signin", displayName: "R" }), "VALIDATION");
-    await expectCode(createMemberProfile({ sub: sub() }, { handle: "a b", displayName: "R" }), "VALIDATION");
+    // An address WorkOS hasn't confirmed can't claim a username.
+    await expectCode(createMemberProfile(acct(undefined, "Unconfirmed", false), { handle: `u${key().slice(0, 10)}`, displayName: "Unconfirmed" }), "FORBIDDEN");
+    await expectCode(createMemberProfile(acct(), { handle: "maya_learns", displayName: "Copy" }), "CONFLICT");
+    await expectCode(createMemberProfile(acct(), { handle: "signin", displayName: "R" }), "VALIDATION");
+    await expectCode(createMemberProfile(acct(), { handle: "a b", displayName: "R" }), "VALIDATION");
     expect((await handleAvailable("MAYA_LEARNS")).available).toBe(false);
     expect((await handleAvailable(`free${key().slice(0, 8)}`)).available).toBe(true);
   });
@@ -92,7 +149,7 @@ describe("viewer resolution from Supabase claims", () => {
 
 describe("guest (signed out) access through the API", () => {
   it("can read the public timeline, posts, profiles, search and explore", async () => {
-    claims = null;
+    account = null;
     const session = await json(await call("GET", "/session"));
     expect(session.data.viewer).toBe("guest");
     expect(session.data.badges).toEqual({ notifications: 0, messages: 0, followRequests: 0 });
@@ -117,7 +174,7 @@ describe("guest (signed out) access through the API", () => {
   });
 
   it("cannot see a protected account's posts", async () => {
-    claims = null;
+    account = null;
     const protectedUser = await prisma.user.findFirstOrThrow({ where: { workspaceId: wsId, isProtected: true } });
     const res = await json(await call("GET", `/users/${protectedUser.handle}/timeline`));
     expect(res.error?.code).toBe("PROTECTED");
@@ -139,7 +196,7 @@ describe("guest (signed out) access through the API", () => {
     ["GET", "/stream"],
     ["GET", "/search/history"],
   ])("%s %s → SIGN_UP_REQUIRED (401) and nothing is written", async (method, pattern) => {
-    claims = null;
+    account = null;
     const post = await prisma.post.findFirstOrThrow({ where: { workspaceId: wsId, deletedAt: null } });
     const counts = async () => Promise.all([prisma.like.count(), prisma.repost.count(), prisma.bookmark.count(), prisma.post.count(), prisma.follow.count(), prisma.conversation.count(), prisma.report.count()]);
     const before = await counts();
@@ -157,8 +214,7 @@ describe("guest (signed out) access through the API", () => {
 
 describe("onboarding viewers and members", () => {
   it("onboarding viewers can only read and finish onboarding", async () => {
-    const s = sub();
-    claims = { sub: s, email: "onb@example.test", user_metadata: { full_name: "Onboarding Person" } };
+    account = acct("onb@example.test", "Onboarding Person");
     const info = await json(await call("GET", "/onboarding"));
     expect(info.data.suggestion.displayName).toBe("Onboarding Person");
     expect((await json(await call("POST", "/posts", { items: [{ text: "x", mediaIds: [], poll: null }], replyAudience: "EVERYONE", replyToId: null, quotedPostId: null, clientKey: key() }))).error?.code).toBe("ONBOARDING_REQUIRED");
@@ -176,10 +232,10 @@ describe("onboarding viewers and members", () => {
   });
 
   it("members get no demo controls", async () => {
-    const c: AuthClaims = { sub: sub() };
+    const c = acct();
     await createMemberProfile(c, { handle: `d${key().slice(0, 10)}`, displayName: "D" });
-    claims = c;
-    const ctx: RequestContext = await contextFromClaims(c);
+    account = c;
+    const ctx: RequestContext = await contextFromAccount(c);
     expect(ctx.capabilities.switchActor).toBe(false);
     expect((await json(await call("POST", "/session/reset", { confirm: "RESET" }))).error?.code).toBe("FORBIDDEN");
     expect((await json(await call("POST", "/session/actor", { handle: "maya_learns" }))).error?.code).toBe("FORBIDDEN");

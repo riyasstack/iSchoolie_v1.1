@@ -1,9 +1,11 @@
 /**
- * Live mode (APP_MODE=live, Supabase Auth) as a signed-out guest: read-only browsing,
- * sign-up prompts on every action, private pages behind sign-in, and the sign-in/sign-up
- * pages themselves. No real Supabase accounts are created here.
+ * Live mode (APP_MODE=live, WorkOS AuthKit sign-in — here the local stand-in on :4455) as a
+ * signed-out guest: read-only browsing, sign-up prompts on every action, private pages behind
+ * sign-in, the way into AuthKit, and failed or forged sign-ins. Accounts are created in
+ * live-auth.spec.ts.
  */
 import { expect, test } from "@playwright/test";
+import { LIVE_WORKOS as WORKOS, expectAuthKit } from "./workos";
 
 test.describe("live mode — guest", () => {
   test("home shows the public feed with sign-up prompts instead of actions", async ({ page }) => {
@@ -41,12 +43,16 @@ test.describe("live mode — guest", () => {
     await expect(page.getByTestId("signup-prompt")).toContainText("follow @maya_learns");
   });
 
-  test("private pages redirect to sign in and come back after", async ({ page }) => {
-    for (const path of ["/messages", "/notifications", "/i/bookmarks", "/settings/account", "/compose/post"]) {
-      await page.goto(path);
-      await expect(page).toHaveURL(new RegExp(`/signin\\?next=${encodeURIComponent(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  test("private pages send guests to sign in, which starts at WorkOS AuthKit", async ({ page, request }) => {
+    for (const path of ["/messages", "/notifications", "/i/bookmarks", "/settings/account", "/compose/post", "/onboarding"]) {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.status()).toBe(307);
+      expect(res.headers()["location"]).toMatch(new RegExp(`/signin\\?next=${encodeURIComponent(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
     }
-    await expect(page.getByRole("heading", { name: "Log in to iSchoolie" })).toBeVisible();
+    await page.goto("/messages");
+    await expectAuthKit(page, WORKOS);
+    // The PKCE verifier cookie is set for the browser that started sign-in.
+    expect((await page.context().cookies()).some((c) => c.name.startsWith("wos-auth-verifier") && c.httpOnly)).toBe(true);
   });
 
   test("the API refuses guest writes and private reads", async ({ request }) => {
@@ -61,35 +67,36 @@ test.describe("live mode — guest", () => {
     expect((await request.get("/api/notifications")).status()).toBe(401);
   });
 
-  test("sign-in and sign-up pages offer email, Google and GitHub", async ({ page }) => {
+  test("log in and sign up open AuthKit's sign-in and sign-up screens", async ({ page }) => {
     await page.goto("/signin");
-    await expect(page.getByRole("heading", { name: "Log in to iSchoolie" })).toBeVisible();
-    await expect(page.locator('[data-provider="google"]')).toContainText("Google");
-    await expect(page.locator('[data-provider="github"]')).toContainText("GitHub");
-    await page.getByRole("button", { name: "Log in", exact: true }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("Enter your email and password");
-
+    await expectAuthKit(page, WORKOS);
+    expect(new URL(page.url()).searchParams.get("screen_hint")).toBe("sign-in");
+    await expect(page.getByRole("button", { name: "Continue with Google (test)" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue with GitHub (test)" })).toBeVisible();
     await page.goto("/signup");
-    await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-    await page.getByRole("button", { name: "Sign up", exact: true }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("What’s your name?");
-    await page.getByLabel("Name").fill("Test");
-    await page.getByLabel("Email").fill("not-an-email");
-    await page.getByRole("button", { name: "Sign up", exact: true }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("valid email");
-
+    await expectAuthKit(page, WORKOS, "sign-up");
+    expect(new URL(page.url()).searchParams.get("screen_hint")).toBe("sign-up");
+    // Old password-reset links now lead to AuthKit too (it has "Forgot password?").
     await page.goto("/auth/forgot");
-    await expect(page.getByRole("heading", { name: "Find your iSchoolie account" })).toBeVisible();
+    await expectAuthKit(page, WORKOS);
   });
 
-  test("onboarding requires a signed-in account", async ({ page }) => {
-    await page.goto("/onboarding");
-    await expect(page).toHaveURL(/\/signin\?next=%2Fonboarding/);
+  test("a forged or stale callback fails safely and says what to do", async ({ page }) => {
+    await page.goto("/auth/callback?code=forged&state=forged");
+    await expect(page).toHaveURL(/\/signin\?error=missing_pkce_cookie/);
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("Try again");
+    await expect(page.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/signin?next=%2Fhome");
+    expect((await (await page.request.get("/api/session")).json()).data.viewer).toBe("guest");
+    // A cancelled sign-in at the provider.
+    await page.goto("/auth/callback?error=access_denied&state=x");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("cancelled");
+    // The Better Auth and Supabase callbacks are gone.
+    expect((await page.request.get("/api/auth/callback/github?code=x&state=y")).status()).toBe(404);
   });
 
-  test("auth callback without a code fails safely", async ({ page }) => {
-    await page.goto("/auth/callback?next=https://evil.example");
-    await expect(page).toHaveURL(/\/signin\?error=missing_code/);
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("incomplete");
+  test("session headers sent by a client are ignored", async ({ request }) => {
+    const res = await request.get("/api/session", { headers: { "x-workos-middleware": "true", "x-workos-session": "forged", cookie: "wos-session=forged" } });
+    expect(res.ok()).toBe(true);
+    expect((await res.json()).data.viewer).toBe("guest");
   });
 });

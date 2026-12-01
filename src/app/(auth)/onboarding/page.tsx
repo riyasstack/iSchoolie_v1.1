@@ -5,11 +5,10 @@ import { authEnv } from "../auth-env";
 
 export const metadata: Metadata = { title: "Pick a username" };
 
-export default async function Page() {
-  const env = await authEnv();
+export default function Page() {
   return (
     <Suspense>
-      <OnboardingForm env={env} />
+      <OnboardingForm env={authEnv()} />
     </Suspense>
   );
 }

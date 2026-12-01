@@ -2,6 +2,8 @@ node_modules
 .next
 .next-live
 .next-build
+.next-rehearsal
+.next-rehearsal-prod
 out
 .data
 .env
@@ -11,3 +13,10 @@ src/generated
 test-results
 playwright-report
 coverage
+
+# Local notes that may hold connection strings: never commit
+potgresql connection.txt
+
+# Production cutover secrets (Supabase connection string, WorkOS production key): never commit
+.env.cutover
+.env*.local

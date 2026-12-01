@@ -38,7 +38,11 @@
     ".next-live/types/**/*.ts",
     ".next-live/dev/types/**/*.ts",
     ".next-build/types/**/*.ts",
-    ".next-build/dev/types/**/*.ts"
+    ".next-build/dev/types/**/*.ts",
+    ".next-rehearsal/types/**/*.ts",
+    ".next-rehearsal/dev/types/**/*.ts",
+    ".next-rehearsal-prod/types/**/*.ts",
+    ".next-rehearsal-prod/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

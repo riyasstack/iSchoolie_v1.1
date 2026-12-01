@@ -6,12 +6,12 @@ const globalForPrisma = globalThis as unknown as { __prisma?: PrismaClient };
 
 function create() {
   const url = runtimeDatabaseUrl();
-  if (!url) throw new Error("DATABASE_URL is not set (or POSTGRES_PRISMA_URL from the Supabase integration). See .env.example.");
+  if (!url) throw new Error("DATABASE_URL is not set (or POSTGRES_PRISMA_URL from a hosting integration). See .env.example.");
   // All DateTime columns are UTC "timestamp without time zone". Pin every session to UTC so
   // database-side defaults (CURRENT_TIMESTAMP) agree with values written by the app,
-  // regardless of the server's configured time zone. Connection poolers (e.g. Supabase's
-  // transaction pooler) may reject startup options: set DB_PIN_TIMEZONE=false there, and
-  // make sure the database's own TimeZone is UTC (Supabase's default).
+  // regardless of the server's configured time zone. Some connection poolers reject startup
+  // options: set DB_PIN_TIMEZONE=false there, and make sure the database's own TimeZone is
+  // UTC (the usual default for hosted PostgreSQL).
   const pinTimezone = process.env.DB_PIN_TIMEZONE !== "false";
   const max = Number(process.env.DB_POOL_MAX ?? 10);
   return new PrismaClient({

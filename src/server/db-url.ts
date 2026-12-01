@@ -1,20 +1,21 @@
 /**
- * Database connection strings, from either our own variables or the ones the
- * Supabase ↔ Vercel integration syncs:
- * - runtime (may be a transaction pooler): DATABASE_URL → POSTGRES_PRISMA_URL → POSTGRES_URL
- * - Prisma CLI / migrations (direct or session-mode): DIRECT_URL → POSTGRES_URL_NON_POOLING
- *   → the runtime URL
+ * Database connection strings, from our own variables or the ones hosting integrations
+ * sync (Supabase, Neon, Vercel Postgres):
+ * - runtime (may be a pooled endpoint): DATABASE_URL → POSTGRES_PRISMA_URL → POSTGRES_URL
+ * - Prisma CLI / migrations (direct, non-pooled): DIRECT_URL → DATABASE_URL_UNPOOLED →
+ *   POSTGRES_URL_NON_POOLING → the runtime URL
  *
- * Supabase's direct host (db.<ref>.supabase.co) is IPv6-only, which serverless hosts such
- * as Vercel can't reach. When SUPABASE_POOLER_HOST is set (e.g.
- * aws-0-ap-northeast-1.pooler.supabase.com), a direct URL is rewritten to the same
- * project's IPv4 pooler: transaction mode (6543) at runtime, session mode (5432) for
- * migrations, username `postgres.<ref>`, same password and database.
+ * While the data still lives in Supabase Postgres: Supabase's direct host
+ * (db.<ref>.supabase.co) is IPv6-only, which serverless hosts such as Vercel can't reach.
+ * When SUPABASE_POOLER_HOST is set (e.g. aws-0-ap-northeast-1.pooler.supabase.com), a direct
+ * URL is rewritten to the same project's IPv4 pooler: transaction mode (6543) at runtime,
+ * session mode (5432) for migrations, username `postgres.<ref>`, same password and database.
+ * Without that variable, or for any other host, URLs pass through unchanged.
  *
  * node-postgres treats `sslmode=require` as full certificate verification, which fails
  * against poolers whose CA isn't in Node's trust store. libpq semantics (encrypt, don't
  * verify the CA) are requested explicitly with `uselibpqcompat=true` unless the URL already
- * says how to handle TLS.
+ * says how to handle TLS. Use `sslmode=verify-full` to verify the server certificate.
  */
 const SUPABASE_DIRECT_HOST = /^db\.([a-z0-9]+)\.supabase\.co$/i;
 
@@ -56,6 +57,12 @@ export function runtimeDatabaseUrl(): string | undefined {
 }
 
 export function migrationDatabaseUrl(): string | undefined {
-  const url = process.env.DIRECT_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL;
+  const url =
+    process.env.DIRECT_URL ||
+    process.env.DATABASE_URL_UNPOOLED ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL;
   return url ? viaSupabasePooler(url, "session") : undefined;
 }

@@ -1,7 +1,7 @@
 import { prisma } from "../db";
 import type { RequestContext } from "../context";
 import { isMember } from "../viewer";
-import { supabaseConfigured } from "@/lib/supabase/config";
+import { workosConfigured } from "../workos";
 import { env } from "../env";
 import { invalid, notFound } from "../errors";
 import { rateLimit } from "../ratelimit";
@@ -61,8 +61,8 @@ export async function getSession(ctx: RequestContext): Promise<SessionDTO> {
   const common = {
     mode: ctx.mode,
     viewer: ctx.viewer ?? "member",
-    account: ctx.auth ? { email: ctx.auth.email, providers: ctx.auth.providers } : null,
-    authEnabled: ctx.mode === "live" && supabaseConfigured(),
+    account: ctx.auth ? { email: ctx.auth.email, emailVerified: ctx.auth.emailVerified } : null,
+    authEnabled: ctx.mode === "live" && workosConfigured(),
     workspace: { id: ctx.workspace.id, createdAt: ctx.workspace.createdAt.toISOString(), expiresAt: ctx.workspace.expiresAt?.toISOString() ?? null, retentionDays: env.retentionDays },
     capabilities: ctx.capabilities,
   } as const;

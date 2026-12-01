@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { safeNext } from "@/lib/supabase/config";
-import { isPrivatePath } from "@/proxy";
+import { safeNext } from "@/lib/safe-next";
+import { isPrivatePath } from "@/lib/private-paths";
 
 describe("post-auth redirects", () => {
   it("only allows same-site relative paths", () => {

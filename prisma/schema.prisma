@@ -167,6 +167,7 @@ model DemoWorkspace {
   postEvents        PostEvent[]
   idempotency       IdempotencyRecord[]
   linkPreviews      LinkPreview[]
+  mediaUploads      MediaUpload[]
 
   @@index([kind, expiresAt])
 }
@@ -257,6 +258,7 @@ model User {
   createdConversations Conversation[]
   postEvents           PostEvent[]
   authIdentity         AuthIdentity?
+  mediaUploads         MediaUpload[]
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, handleLower])
@@ -960,8 +962,11 @@ model LinkPreview {
   @@unique([workspaceId, url])
 }
 
-/// Links an external identity (a Supabase Auth user) to a profile in the LIVE workspace.
-/// Supabase itself links email, Google and GitHub logins to one auth user (subject).
+/// Links a sign-in account to a profile in the LIVE workspace. `provider` is "workos" and
+/// `subject` the WorkOS user id (WorkOS AuthKit holds accounts, passwords and sessions; one
+/// WorkOS user can sign in with email + password, Google and GitHub and owns at most one
+/// profile). Rows created before the move off Supabase say "supabase" with the Supabase Auth
+/// user id; `migrate:supabase import-auth` creates their WorkOS users and relabels them.
 model AuthIdentity {
   id        String   @id @default(cuid())
   provider  String
@@ -981,4 +986,23 @@ model StoredObject {
   data      Bytes
   size      Int
   createdAt DateTime @default(now())
+}
+
+/// A large upload sent in parts (each part fits under hosting request-size limits, e.g.
+/// Vercel's 4.5 MB); parts live in storage under ws/<workspace>/uploads/<id>/ until the
+/// upload completes and is processed like a single-request upload.
+model MediaUpload {
+  id          String        @id @default(cuid())
+  workspaceId String
+  workspace   DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  ownerId     String
+  owner       User          @relation(fields: [workspaceId, ownerId], references: [workspaceId, id], onDelete: Cascade)
+  size        Int
+  parts       Int
+  received    Int           @default(0)
+  createdAt   DateTime      @default(now())
+  expiresAt   DateTime
+
+  @@index([workspaceId, ownerId])
+  @@index([expiresAt])
 }

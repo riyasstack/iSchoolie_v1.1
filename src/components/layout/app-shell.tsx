@@ -25,6 +25,7 @@ import { FollowButton } from "@/features/profiles/people";
 import { useGlide } from "@/components/ui/glide";
 import { PageTransition, scrollTopIfCurrent, useAutoHideChrome, useNavDirection, usePageKey } from "./page-motion";
 import type { ProfileDTO, TrendDTO, UserListItem } from "@/lib/types";
+import { signOut } from "@/lib/sign-out";
 
 const DrawerCtx = createContext<() => void>(() => {});
 export const useOpenDrawer = () => useContext(DrawerCtx);
@@ -126,12 +127,12 @@ function TopBar({ onOpenDrawer }: { onOpenDrawer: () => void }) {
           </Link>
           {guest ? (
             <div className="flex items-center gap-2" data-testid="guest-nav-card">
-              <Link href={`/signin${ret}`} className="hidden min-h-[40px] items-center gap-2 rounded-xl px-3.5 font-semibold text-fg hover:bg-hover-strong sm:flex">
+              <a href={`/signin${ret}`} className="hidden min-h-[40px] items-center gap-2 rounded-xl px-3.5 font-semibold text-fg hover:bg-hover-strong sm:flex">
                 <LogIn size={17} /> Log in
-              </Link>
-              <Link href={`/signup${ret}`} className="flex min-h-[40px] items-center rounded-xl bg-accent px-4 font-semibold text-accent-on shadow-sm hover:bg-accent-hover">
+              </a>
+              <a href={`/signup${ret}`} className="flex min-h-[40px] items-center rounded-xl bg-accent px-4 font-semibold text-accent-on shadow-sm hover:bg-accent-hover">
                 Join iSchoolie
-              </Link>
+              </a>
             </div>
           ) : (
             <>
@@ -477,8 +478,8 @@ function MobileDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
             <div className="mx-3 rounded-2xl bg-accent-soft p-4">
               <p className="font-extrabold">You’re browsing as a guest</p>
               <p className="mt-1 text-sm text-fg2">Join to post, reply, cheer, follow classmates and send messages.</p>
-              <Link href={`/signup${ret}`} className="mt-4 flex min-h-[42px] items-center justify-center rounded-xl bg-accent font-semibold text-accent-on">Join iSchoolie</Link>
-              <Link href={`/signin${ret}`} className="mt-2 flex min-h-[42px] items-center justify-center rounded-xl border border-line-strong bg-bg font-semibold text-fg">Log in</Link>
+              <a href={`/signup${ret}`} className="mt-4 flex min-h-[42px] items-center justify-center rounded-xl bg-accent font-semibold text-accent-on">Join iSchoolie</a>
+              <a href={`/signin${ret}`} className="mt-2 flex min-h-[42px] items-center justify-center rounded-xl border border-line-strong bg-bg font-semibold text-fg">Log in</a>
             </div>
           ) : (
             <div className="mx-3 rounded-2xl bg-subtle p-4">
@@ -593,14 +594,7 @@ export function useInvalidateAll() {
 }
 
 // ------------------------------------------------------------------ live auth chrome
-/** Signs out via the server route (clears the Supabase session cookies) and reloads. */
-export async function signOut() {
-  try {
-    await fetch("/auth/signout", { method: "POST", credentials: "same-origin" });
-  } finally {
-    window.location.assign("/home");
-  }
-}
+export { signOut };
 
 /** Signed-out invitation, floating above the page. */
 function GuestBar() {
@@ -613,12 +607,12 @@ function GuestBar() {
           <p className="text-sm text-white/70">Join iSchoolie to post, cheer classmates and find your clubs.</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Link href={`/signin${ret}`} className="flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-white/60 px-4 font-semibold hover:bg-white/10 sm:flex-none">
+          <a href={`/signin${ret}`} className="flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-white/60 px-4 font-semibold hover:bg-white/10 sm:flex-none">
             Log in
-          </Link>
-          <Link href={`/signup${ret}`} className="flex min-h-[38px] flex-1 items-center justify-center rounded-xl bg-white px-4 font-semibold text-[#1d1d1f] hover:bg-white/90 sm:flex-none">
+          </a>
+          <a href={`/signup${ret}`} className="flex min-h-[38px] flex-1 items-center justify-center rounded-xl bg-white px-4 font-semibold text-[#1d1d1f] hover:bg-white/90 sm:flex-none">
             Join now
-          </Link>
+          </a>
         </div>
       </div>
     </div>

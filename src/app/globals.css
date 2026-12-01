@@ -461,9 +461,6 @@ input[type="range"].legacy-range::-moz-range-thumb {
   from { opacity: 0; transform: scale(0.94) translateY(var(--menu-shift, -6px)); }
   to { opacity: 1; transform: none; }
 }
-@keyframes menu-out {
-  to { opacity: 0; transform: scale(0.96); }
-}
 .menu-pop {
   transform-origin: var(--radix-dropdown-menu-content-transform-origin);
   animation: menu-in 220ms var(--ease-out);
@@ -471,9 +468,8 @@ input[type="range"].legacy-range::-moz-range-thumb {
 .menu-pop[data-side="top"] {
   --menu-shift: 6px;
 }
-.menu-pop[data-state="closed"] {
-  animation: menu-out 120ms ease-in forwards;
-}
+/* No exit on desktop: Radix would keep a closing menu mounted, and pressing its button again
+   mid-exit would revive that instance without moving focus into it (it then closes itself). */
 
 /* ---- Phones: menus become bottom sheets with a grab handle over a soft shade. */
 @keyframes sheet-in {

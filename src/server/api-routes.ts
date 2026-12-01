@@ -45,6 +45,13 @@ async function setSessionCookie(res: NextResponse, req: Request, value: string, 
 
 const on = (method: string) => method === "PUT";
 
+/** Upload details sent alongside a file (purpose, alt text, dimensions, video poster). */
+function uploadOptions(form: FormData) {
+  const num = (k: string) => (form.get(k) ? Number(form.get(k)) : undefined);
+  const poster = form.get("poster");
+  return { scope: String(form.get("scope") ?? "POST"), alt: String(form.get("alt") ?? ""), width: num("width"), height: num("height"), durationMs: num("durationMs"), poster: poster instanceof File ? poster : undefined };
+}
+
 export const routes: RouteDef[] = [
   // ------------------------------------------------------------------ health
   {
@@ -121,7 +128,7 @@ export const routes: RouteDef[] = [
     onboarding: true,
     handler: async ({ ctx }) => {
       if (ctx.viewer !== "onboarding" || !ctx.auth) throw new AppError("CONFLICT", "Your profile is already set up.");
-      return { email: ctx.auth.email, providers: ctx.auth.providers, suggestion: ctx.auth.suggestion ?? { displayName: "", handle: "" } };
+      return { email: ctx.auth.email, emailVerified: ctx.auth.emailVerified, suggestion: ctx.auth.suggestion ?? { displayName: "", handle: "" } };
     },
   },
   {
@@ -137,7 +144,7 @@ export const routes: RouteDef[] = [
     handler: async ({ ctx, json }) => {
       if (ctx.viewer !== "onboarding" || !ctx.auth) throw new AppError("CONFLICT", "Your profile is already set up.");
       const body = await json(z.object({ handle: z.string().min(1).max(30), displayName: z.string().max(100) }));
-      return createMemberProfile({ sub: ctx.auth.subject, email: ctx.auth.email ?? undefined }, body);
+      return createMemberProfile({ id: ctx.auth.subject, email: ctx.auth.email ?? "", emailVerified: ctx.auth.emailVerified, name: ctx.auth.suggestion?.displayName ?? "" }, body);
     },
   },
   // ------------------------------------------------------------------ timelines
@@ -327,9 +334,23 @@ export const routes: RouteDef[] = [
       const form = await req.formData();
       const file = form.get("file");
       if (!(file instanceof File)) throw new AppError("VALIDATION", "Choose a file to upload.");
-      const num = (k: string) => (form.get(k) ? Number(form.get(k)) : undefined);
-      const poster = form.get("poster");
-      return Media.upload(ctx, file, { scope: String(form.get("scope") ?? "POST"), alt: String(form.get("alt") ?? ""), width: num("width"), height: num("height"), durationMs: num("durationMs"), poster: poster instanceof File ? poster : undefined });
+      return Media.upload(ctx, file, uploadOptions(form));
+    },
+  },
+  // Large files in ≤4 MB parts (request-size limits on serverless hosts).
+  { method: "POST", pattern: "/media/uploads", handler: async ({ ctx, json }) => Media.startPartedUpload(ctx, (await json(z.object({ size: z.number().int().positive() }))).size) },
+  {
+    method: "PUT",
+    pattern: "/media/uploads/:id/parts/:n",
+    handler: ({ ctx, params, req }) => Media.putUploadPart(ctx, idSchema.parse(params.id), Number.parseInt(params.n, 10), req),
+  },
+  {
+    method: "POST",
+    pattern: "/media/uploads/:id/complete",
+    handler: async ({ ctx, params, req }) => {
+      const len = Number(req.headers.get("content-length") ?? 0);
+      if (len > 2 * 1024 * 1024) throw new AppError("PAYLOAD_TOO_LARGE", "The upload details are too large.");
+      return Media.completePartedUpload(ctx, idSchema.parse(params.id), uploadOptions(await req.formData()));
     },
   },
   { method: "GET", pattern: "/media/:id", handler: ({ ctx, params, url, req }) => Media.serveMedia(ctx, idSchema.parse(params.id), url.searchParams.get("v"), req.headers.get("range")) },

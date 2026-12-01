@@ -77,11 +77,11 @@ Test files: `tests/unit/*` (Vitest), `tests/integration/services.test.ts` and
 | Responsive 320–1920, no horizontal overflow | A | e2e 18 (10 screens × 9 widths) |
 | Session isolation, forged ids, CSRF, private media | A | e2e security; integration isolation |
 | Failed mutation rollback; offline error keeps content | A | e2e 14 |
-| Live mode sign-in / sign-up pages (email + password, Google, GitHub buttons, forgot/reset password) | A (UI, validation, redirects) | live-guest e2e; **real OAuth round trip not run: Google/GitHub providers are not enabled in the Supabase project yet** |
-| Supabase session verification, onboarding (pick @username), one profile per identity | A | auth-live integration (claims injected as `getClaims()` returns them) |
+| Live mode sign-in / sign-up pages (email + password, Google, GitHub buttons, forgot/reset password) | A | live-guest + live-auth e2e (sign-up → emailed confirmation → onboarding → sign-out/in → reset); **real OAuth round trip not run: needs Google/GitHub OAuth credentials** |
+| Session verification and refresh (WorkOS AuthKit in the proxy), onboarding (pick @username), one profile per account | A | auth-live integration + live-auth e2e (local WorkOS stand-in) |
 | Read-only guest mode (feed, post pages, profiles, search, explore) with sign-up prompts | A | auth-live integration (14 refused routes, nothing written); live-guest e2e |
 | Private pages redirect guests to sign-in and back (`next`, open-redirect safe) | A | auth-paths unit; live-guest e2e |
-| Log out, change/set password, linked sign-in methods in Settings | B (built; needs a real signed-in account to exercise) | typecheck/lint; not run against a real Supabase account |
+| Log out, change/set password, linked sign-in methods in Settings | A/B | log out + reset in live-auth e2e; change-password form typecheck/lint |
 
 ## Not done, and why
 
@@ -94,9 +94,10 @@ Test files: `tests/unit/*` (Vitest), `tests/integration/services.test.ts` and
 - **S3 adapter against real cloud storage** — implemented and contract-tested against a local
   S3-compatible server only.
 - **Pixel comparison against dated 2020 screenshots** — none were supplied.
-- **Google / GitHub sign-in end to end** — the code path is built and the buttons are live,
-  but the providers must be enabled in the Supabase dashboard with OAuth client credentials
-  (only the project owner can create those). Until then the buttons show “not enabled yet”.
-- **Email confirmation end to end** — needs a real inbox; no real Supabase accounts were
-  created during testing.
+- **Sign-in through real WorkOS** — the AuthKit integration is tested end to end against a local
+  WorkOS stand-in (same SDKs, same PKCE/cookie/token checks); a round trip through your WorkOS
+  environment, its emails, and real Google/GitHub consent need your keys and dashboard setup
+  (AUTH_INTEGRATION.md).
+- **Production move off Supabase** — rehearsed locally (docs/MIGRATION_RUNBOOK.md); the
+  production cutover needs the owner's approval and credentials.
 - **Public launch** — still needs the items in README “Public-release requirements”.

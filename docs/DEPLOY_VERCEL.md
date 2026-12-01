@@ -1,4 +1,4 @@
-# Deploying to Vercel (live mode, Supabase Postgres + Storage)
+# Deploying to Vercel (live mode, one hosted PostgreSQL)
 
 Project: **ischoolie_v2.1** (team `green-9edc`), Git-linked to `riyasstack/iSchoolie_v1.1`
 branch `main` — every push to `main` deploys to production.
@@ -6,26 +6,40 @@ branch `main` — every push to `main` deploys to production.
 Production URL: **https://ischooliev21.vercel.app** (deployment-specific URLs such as
 `ischooliev21-xxxx-green-9edc.vercel.app` sit behind Vercel's login protection).
 
+> The current production deployment still uses Supabase (database + Auth). Moving it to this
+> setup is a planned cutover: follow [MIGRATION_RUNBOOK.md](MIGRATION_RUNBOOK.md). This page
+> describes the target setup.
+
 ## 1. Project settings
 
 - Framework preset: Next.js (also set by `vercel.json`)
 - Build command: `npm run vercel-build` = `prisma generate && next build`.
   The build does **not** touch the database (see "Migrations" below).
 - Install command / output directory: defaults
+- Function region: the same region as the database (e.g. `hnd1` for Tokyo).
 
-## 2. Environment variables (Production)
+## 2. Database
 
-Non-secret config, set as Vercel *Config* variables:
+One hosted PostgreSQL 15+ reachable from Vercel (e.g. Neon through the Vercel Marketplace,
+AWS RDS, Crunchy Bridge) holds everything: app records, sign-in accounts and sessions, and
+uploaded files (`STORAGE_DRIVER=db`). It needs the `pg_trgm` extension (created by the
+migrations) and TimeZone UTC.
+
+- Runtime: `DATABASE_URL` = the **pooled** connection string (`?sslmode=require`). Hosting
+  integrations' `POSTGRES_PRISMA_URL` / `POSTGRES_URL` are read when `DATABASE_URL` isn't set.
+- Migrations: a **direct** connection — `DIRECT_URL`, `DATABASE_URL_UNPOOLED` (Neon) or
+  `POSTGRES_URL_NON_POOLING` (see `src/server/db-url.ts`).
+- Staging and local development use their own databases; never point them at production.
+
+## 3. Environment variables (Production)
+
+Config (non-secret):
 
 ```env
 APP_MODE=live
-NEXT_PUBLIC_SUPABASE_URL=https://elwhfprrylzzrmabbsus.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_GxA1fg_mBnVnhmVTynAKyw_u-IMt8U2
-STORAGE_DRIVER=s3
-S3_BUCKET=ischoolie-media
-S3_REGION=ap-northeast-1
-S3_ENDPOINT=https://elwhfprrylzzrmabbsus.storage.supabase.co/storage/v1/s3
-S3_FORCE_PATH_STYLE=true
+WORKOS_CLIENT_ID=client_…            # WorkOS Production environment
+NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://ischooliev21.vercel.app/auth/callback
+STORAGE_DRIVER=db
 DB_PIN_TIMEZONE=false
 DB_POOL_MAX=5
 REALTIME=off
@@ -33,57 +47,44 @@ INLINE_JOBS=true
 FORCE_SECURE_COOKIES=true
 ```
 
-Database connection (as deployed):
+Secrets (type *Secret*, added by the project owner — never committed or pasted into chat):
 
-- `DATABASE_URL` (Secret) — the Supabase connection string with the DB password.
-- `SUPABASE_POOLER_HOST=aws-0-ap-northeast-1.pooler.supabase.com` (Config).
-  Supabase's direct host `db.<ref>.supabase.co` is IPv6-only and unreachable from Vercel;
-  with this set, the app rewrites a direct URL to the project's IPv4 pooler (transaction
-  mode, port 6543, user `postgres.<ref>`). See `src/server/db-url.ts`.
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | pooled connection string to the production database |
+| `WORKOS_API_KEY` | WorkOS Production API key (`sk_live_…`): password changes from Settings, account import |
+| `WORKOS_COOKIE_PASSWORD` | 32+ random characters (encrypts the session cookie; changing it signs everyone out) |
+| `CRON_SECRET` | optional, for the daily cron (`/api/cron/jobs`) |
 
-Alternatively the **Supabase ↔ Vercel integration** can sync `POSTGRES_PRISMA_URL`,
-`POSTGRES_URL_NON_POOLING`, … — the app reads those when `DATABASE_URL` isn't set. When
-installing it, choose **Link Existing Supabase Account**; the default *Create New* makes a
-separate empty database.
+For **Preview** (staging) use a separate database and the WorkOS **Staging** environment's
+keys, with `NEXT_PUBLIC_WORKOS_REDIRECT_URI` = the preview's stable URL + `/auth/callback`.
 
-Secrets still to add by hand (type *Secret*), when needed:
+In the WorkOS dashboard (each environment), register the redirect URI above, the sign-in
+endpoint `https://ischooliev21.vercel.app/signin` and the sign-out redirect
+`https://ischooliev21.vercel.app` (the origin, exactly), and turn on Email + Password (with email verification),
+Google and GitHub. Google/GitHub OAuth credentials go into WorkOS, not Vercel. See
+AUTH_INTEGRATION.md.
 
-| Variable | Needed for | Where to get it |
-|---|---|---|
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | photo/video uploads | Supabase → **Storage → Settings → S3 access keys** → New access key |
-| `CRON_SECRET` | the daily cron (`/api/cron/jobs`) | Any long random string |
+## 4. Migrations
 
-The `ischoolie-media` bucket already exists (private, 50 MB limit).
-
-## 3. Migrations
-
-The Supabase database was migrated on 26 Nov 2026 (all 5 Prisma migrations, recorded in
-`_prisma_migrations`; schema fingerprint identical to a local `prisma migrate deploy`).
-For future migrations, run from your machine with a session-mode connection:
+Run from your machine (or CI) with a direct connection, before deploying code that needs them:
 
 ```bash
-DIRECT_URL="postgresql://…pooler.supabase.com:5432/postgres" npm run db:migrate
+DIRECT_URL="postgresql://…direct-host…/db?sslmode=require" npm run db:migrate
 ```
 
-Every new table must also get RLS + revoked API grants (see migration
-`20261126130000_lock_supabase_data_api`), because Supabase exposes `public` tables
-through its Data API.
-
-## 4. Supabase Auth URLs
-
-Supabase → Authentication → URL Configuration:
-
-- Site URL: the production URL, e.g. `https://ischoolie-v2-1.vercel.app`
-- Redirect URLs: add `https://ischoolie-v2-1.vercel.app/**` (and any custom domain)
-
-Enable Google / GitHub under Authentication → Providers with the callback
-`https://elwhfprrylzzrmabbsus.supabase.co/auth/v1/callback`.
+`prisma migrate deploy` applies only pending migrations and keeps the full history in
+`_prisma_migrations`.
 
 ## 5. Notes
 
-- The LIVE network is created on first request. For fictional starter content so guests
-  have something to browse, run once from your machine with `DATABASE_URL` pointing at
-  Supabase: `npm run live:bootstrap -- --sample`.
-- Hobby plan crons run once a day; due jobs (scheduled posts, link previews) also run
-  in the background after API requests (`INLINE_JOBS=true`).
+- Uploads: images ≤ 5 MB, GIFs ≤ 15 MB, videos ≤ 40 MB, 300 MB per member. Vercel rejects
+  request bodies over 4.5 MB, so files over 4 MB upload in 4 MB parts; downloads stream in
+  1 MB database reads and video ranges are served 4 MB at a time.
+- The LIVE network is created on first request. For fictional starter content so guests have
+  something to browse, run once from your machine with `DATABASE_URL` pointing at the database:
+  `npm run live:bootstrap -- --sample`.
+- Hobby plan crons run once a day; due jobs (scheduled posts, link previews, cleanup of
+  abandoned uploads) also run in the background after API requests (`INLINE_JOBS=true`).
 - Realtime is off on Vercel (`REALTIME=off`): badges and new messages update by polling.
+- Read-only database access for pgAdmin: see MIGRATION_RUNBOOK.md §10.

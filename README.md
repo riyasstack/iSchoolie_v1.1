@@ -8,11 +8,12 @@ Quote Posts). One responsive codebase for phone, tablet and desktop.
 > public production service.**
 > - `APP_MODE=demo`: no sign-in. Each browser session gets its own private, server-persisted
 >   workspace filled with fictional people and posts.
-> - `APP_MODE=live`: one shared network with **Supabase Auth** — sign up / log in with email +
->   password, Google or GitHub, password reset, onboarding (pick a @username), log out.
->   Visitors can browse the feed, profiles and search as read-only **guests**; any action
->   (post, reply, like, repost, follow, message, vote) asks them to sign up.
->   See [AUTH_INTEGRATION.md](AUTH_INTEGRATION.md) for setup (Supabase dashboard steps).
+> - `APP_MODE=live`: one shared network with **WorkOS AuthKit** sign-in — sign up / log in with
+>   email + password (emailed verification code), Google or GitHub, forgot/change password,
+>   onboarding (pick a @username), log out. Visitors can browse the
+>   feed, profiles and search as read-only **guests**; any action (post, reply, like, repost,
+>   follow, message, vote) asks them to sign up. See [AUTH_INTEGRATION.md](AUTH_INTEGRATION.md).
+>   Moving the Supabase-era production data and accounts: [docs/MIGRATION_RUNBOOK.md](docs/MIGRATION_RUNBOOK.md).
 
 - Architecture & persistence: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Screen/feature checklist with verification status: [docs/CHECKLIST.md](docs/CHECKLIST.md)
@@ -98,11 +99,12 @@ npm run start
 ```
 
 Run `npm run worker` alongside it. `APP_MODE` must be set explicitly (`demo` or `live`);
-it is independent of `NODE_ENV`. `live` uses Supabase Auth (set
-`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, run
-`npm run live:bootstrap`, and configure the dashboard as described in AUTH_INTEGRATION.md).
-For local development, `npm run dev:live` runs a live-mode server on port 3001 beside the
-demo server on 3000.
+it is independent of `NODE_ENV`. `live` needs the WorkOS settings (`WORKOS_CLIENT_ID`,
+`WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `NEXT_PUBLIC_WORKOS_REDIRECT_URI` — see
+AUTH_INTEGRATION.md); run `npm run live:bootstrap` once. For local development,
+`npm run dev:live` runs a live-mode server on port 3001 beside the demo server on 3000, signing
+in through your WorkOS Staging environment, or through a local WorkOS stand-in when no WorkOS
+keys are set.
 
 ## Tests
 
@@ -142,7 +144,8 @@ npm run test:e2e
 ## Environment variables
 
 See [.env.example](.env.example): `APP_MODE`, `DATABASE_URL`, `EMBEDDED_PG_PORT`,
-`SESSION_SECRET`, `DEMO_RETENTION_DAYS`, `DEMO_PROVISION_LIMIT_PER_HOUR`, `STORAGE_DRIVER`,
+`SESSION_SECRET`, `DEMO_RETENTION_DAYS`, `DEMO_PROVISION_LIMIT_PER_HOUR`, `WORKOS_*` and
+`NEXT_PUBLIC_WORKOS_REDIRECT_URI` (live sign-in), `STORAGE_DRIVER` (`local`, `db` or `s3`),
 `STORAGE_DIR`, `FORCE_SECURE_COOKIES`, and `S3_*` for `STORAGE_DRIVER=s3` (AWS S3, R2 or
 MinIO). Secrets never reach the browser bundle.
 
@@ -154,8 +157,8 @@ They don't exist in live mode.
 
 ## Public-release requirements (not done here)
 
-Enabling Google/GitHub in the Supabase dashboard and a custom SMTP sender (see
-AUTH_INTEGRATION.md), running the S3 adapter against your real
+WorkOS Production set-up with Google/GitHub credentials (see AUTH_INTEGRATION.md), the production
+cutover in docs/MIGRATION_RUNBOOK.md, running the S3 adapter against your real
 bucket, a staffed moderation workflow for reports, push/email delivery services (after
 sign-in exists), scale work (counters, caching), trusted-proxy configuration for IP rate
 limits, and a security review. Do not deploy publicly as-is.

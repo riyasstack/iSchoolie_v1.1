@@ -13,6 +13,7 @@
 import { prisma } from "./db";
 import { publishScheduled } from "./services/compose";
 import { cleanupExpiredWorkspaces } from "./services/workspace";
+import { purgeExpiredUploads } from "./services/media";
 import { fetchAndStorePreview } from "./services/link-preview";
 import { log } from "./log";
 
@@ -56,7 +57,8 @@ export async function runJob(job: JobRow) {
       outcome = await fetchAndStorePreview(p.workspaceId, p.url, p.requestedBy);
     } else if (job.type === "cleanup_workspaces") {
       const n = await cleanupExpiredWorkspaces();
-      outcome = `deleted ${n}`;
+      const uploads = await purgeExpiredUploads();
+      outcome = `deleted ${n}${uploads ? `, ${uploads} abandoned uploads` : ""}`;
       await scheduleCleanup(15 * 60_000);
     } else {
       throw new Error(`unknown job type ${job.type}`);

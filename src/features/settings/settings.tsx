@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronRight, Check, Trash2, FlaskConical, RotateCcw, Lock, KeyRound, Mail, Smartphone, Plug, UserX } from "lucide-react";
@@ -154,7 +154,7 @@ export function AccountSettings() {
       {s.mode === "live" ? (
         <LiveSecurity />
       ) : (
-      <Section title="Sign-in and security" desc="This demo has no sign-in. Sign-in is available when the server runs in live mode with Supabase Auth.">
+      <Section title="Sign-in and security" desc="This demo has no sign-in. Sign-in is available when the server runs in live mode.">
         <ul>
           {unavailable.map((u) => (
             <li key={u.label} className="flex items-center gap-3 px-4 py-3 text-fg2">
@@ -168,30 +168,18 @@ export function AccountSettings() {
   );
 }
 
-const PROVIDER_LABEL: Record<string, string> = { email: "Email and password", google: "Google", github: "GitHub" };
-
-/** Live mode: the Supabase account behind this profile. */
+/** Live mode: the WorkOS account behind this profile. */
 function LiveSecurity() {
   const s = useSession();
-  const toast = useToast();
-  const [pw, setPw] = useState("");
-  const [pw2, setPw2] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
-  const providers = s.account?.providers ?? [];
-  const changePassword = async () => {
-    setPwError(null);
-    if (pw.length < 8) return setPwError("Your password needs to be at least 8 characters.");
-    if (pw !== pw2) return setPwError("Passwords do not match.");
-    setBusy(true);
-    const { supabaseBrowser } = await import("@/lib/supabase/browser");
-    const { error } = await supabaseBrowser().auth.updateUser({ password: pw });
-    setBusy(false);
-    if (error) return setPwError(/reauthentication|recent/i.test(error.message) ? "For security, log out and back in, then try again." : error.message);
-    setPw("");
-    setPw2("");
-    toast({ text: "Password updated" });
+  // ?password=… is set by /auth/password (read after mount: no Suspense boundary needed).
+  const [password, setPassword] = useState<string | null>(null);
+  useEffect(() => setPassword(new URLSearchParams(window.location.search).get("password")), []);
+  const notice: Record<string, { tone: "info" | "danger"; text: string }> = {
+    ready: { tone: "info", text: "Thanks for confirming it’s you. Continue to choose a new password." },
+    failed: { tone: "danger", text: "We couldn’t start the password change. Try again in a moment." },
+    unavailable: { tone: "danger", text: "Password changes aren’t set up on this server yet (WORKOS_API_KEY is missing)." },
   };
+  const shown = password ? notice[password] : undefined;
   return (
     <Section title="Sign-in and security">
       <div className="flex items-center gap-3 px-4 py-3">
@@ -205,16 +193,23 @@ function LiveSecurity() {
         <Plug size={18} className="mt-0.5 text-fg2" />
         <div className="min-w-0 flex-1">
           <div>Sign-in methods</div>
-          <div className="text-sm text-fg2">{providers.length ? providers.map((p) => PROVIDER_LABEL[p] ?? p).join(", ") : "—"}</div>
+          <div className="text-sm text-fg2">Email and password, Google or GitHub. Signing in with Google or GitHub under this email opens this same account.</div>
         </div>
       </div>
-      <div className="px-0 pt-2">
-        <h3 className="flex items-center gap-2 px-4 font-bold"><KeyRound size={18} /> {providers.includes("email") ? "Change your password" : "Set a password"}</h3>
-        <TextField label="New password" type="password" autoComplete="new-password" value={pw} onChange={setPw} countMode="none" />
-        <TextField label="Confirm password" type="password" autoComplete="new-password" value={pw2} onChange={setPw2} countMode="none" error={pwError} />
-        <div className="flex justify-end px-4 pb-3">
-          <Button size="sm" disabled={busy || !pw} onClick={changePassword}>{busy ? "Saving…" : "Save password"}</Button>
-        </div>
+      <div className="px-4 pb-3 pt-2">
+        <h3 className="flex items-center gap-2 font-bold"><KeyRound size={18} /> Password</h3>
+        {shown && (
+          <p role={shown.tone === "danger" ? "alert" : "status"} className={shown.tone === "danger" ? "mt-2 rounded-md bg-like-soft px-3 py-2 text-sm text-danger" : "mt-2 rounded-md bg-accent-soft px-3 py-2 text-sm text-fg"}>
+            {shown.text}
+          </p>
+        )}
+        <p className="mt-2 text-sm text-fg2">
+          Change your password — or set one if you sign in with Google or GitHub — on our secure sign-in page. If you last signed in more than 10 minutes ago, you’ll confirm it’s you first. Afterwards every device is signed out, and you log in with the new password.
+        </p>
+        {/* A real form post: the server answers with a redirect to the sign-in service. */}
+        <form method="post" action="/auth/password" className="mt-3 flex justify-end">
+          <Button type="submit" size="sm">{password === "ready" ? "Continue" : "Change password"}</Button>
+        </form>
       </div>
       <div className="border-t border-line px-4 py-3">
         <Button variant="danger-outline" size="sm" onClick={signOut}>Log out</Button>

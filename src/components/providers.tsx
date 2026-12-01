@@ -1,7 +1,6 @@
 "use client";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { get, post, ApiError, SESSION_EVENT, AUTH_PROMPT_EVENT } from "@/lib/api";
 import type { PreferencesDTO, SessionDTO } from "@/lib/types";
@@ -241,12 +240,12 @@ function SignUpPrompt({ action, onClose }: { action: string | null; onClose: () 
         <img src="/brand/ischoolie-symbol.png" alt="" width={44} height={44} />
         <h2 className="mt-4 text-[23px] font-extrabold leading-tight">Your campus is talking</h2>
         <p className="mt-2 text-fg2">You’re browsing as a guest. Sign up or log in to {action ?? "join the conversation"}.</p>
-        <Link href={`/signup${ret}`} onClick={onClose} className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-accent px-4 font-semibold text-accent-on hover:bg-accent-hover">
+        <a href={`/signup${ret}`} onClick={onClose} className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-accent px-4 font-semibold text-accent-on hover:bg-accent-hover">
           Sign up
-        </Link>
-        <Link href={`/signin${ret}`} onClick={onClose} className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-accent px-4 font-semibold text-accent-text hover:bg-accent-soft">
+        </a>
+        <a href={`/signin${ret}`} onClick={onClose} className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-accent px-4 font-semibold text-accent-text hover:bg-accent-soft">
           Log in
-        </Link>
+        </a>
       </div>
     </Dialog>
   );

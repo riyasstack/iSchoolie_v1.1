@@ -3,7 +3,32 @@
 Recorded 24 Nov 2026 and updated 26 Nov 2026 on Windows 11 (Node 24.20, PostgreSQL 17 embedded, Chromium 159 via
 Playwright 1.65.1). These are the results of runs actually executed during the build.
 
-## Authentication phase (26 Nov 2026) — latest results
+## Moving off Supabase with WorkOS AuthKit (1 Dec 2026) — latest results
+
+Sign-in moved to WorkOS AuthKit (replacing the Better Auth version of 30 Nov), parted uploads
+for serverless request limits, and the Supabase → PostgreSQL + WorkOS migration tool. Real
+WorkOS was not used (no keys on this machine): the live and rehearsal servers signed in through
+a local WorkOS stand-in (`scripts/fake-workos.mjs`) via the real `@workos-inc/authkit-nextjs` and
+`@workos-inc/node` SDKs. Production was not touched.
+
+| Suite | Result |
+|---|---|
+| `npm test` (unit + integration) | **131 passed / 0 failed** (15 files) — `auth-live` now maps WorkOS users (unverified emails can't onboard); new `recent-auth` (session-bound, signed, 10-minute proof for password changes); the Better Auth `passwords`/`email` suites were removed with that code |
+| `npx playwright test --project=live` (:3001 + stand-in :4455, 1 worker) | **11 passed / 0 failed** (1.6 min) — private page → AuthKit sign-up → emailed code → onboarding (name from WorkOS) → back to the page → 5 MB GIF in parts (byte-identical, 4 MB ranges) → DM → log out (WorkOS logout) → log in → change password from Settings → old password refused, new accepted; duplicate sign-up refused and Google with the same email opens the same profile; access token expired → 6 parallel requests all stay signed in, cookie rotated; guest browsing and prompts; private pages → `/signin?next=` → AuthKit with an HttpOnly PKCE cookie; forged and cancelled callbacks; client-sent `x-workos-*` headers ignored |
+| `npm run migrate:rehearse` | plan (no blockers; WorkOS reachable) → copy-data (48 tables, counts match, FKs re-validated) → import-auth (4 WorkOS users, 3 with their Supabase bcrypt passwords; 3 profile links relabelled; 5 skipped with reasons) → import-media (1 file from fake Supabase Storage) → verify "Everything matches" → import-auth again (0 created, 4 found by external id) → verify "Everything matches" |
+| `MIGRATION_REHEARSAL=1 … --project=rehearsal` (:3002 + stand-in :4456) | **6 passed / 0 failed** — Ana signs in with her Supabase password: same profile, posts, photo, 6 MB video, Storage photo, DM, then posts again; Gus (GitHub only) continues with GitHub into his profile; Gia's password and Google reach the same profile; Uma (unverified) confirms an emailed code, then onboards; deleted/banned/duplicate refused; old `sb-…` cookie cleared |
+| `migrate:supabase -- verify --app-url=http://localhost:3002` (after those tests) | health OK; 4/4 public files open through `/api/media` signed out; every WorkOS link resolves. Row counts differ only by the tests' own new activity (Uma's profile, Ana's new photo post) |
+| `npx playwright test --project=desktop --project=mobile` (demo, :3000) | **32 passed** — 30 in the full run; 2 needed the job worker (`npm run worker`, scheduled posts) or hit a dropped dev-server connection, and passed on re-run with the worker running |
+| Production build (`APP_MODE=live`, no `DATABASE_URL`, no WorkOS keys) | pass; includes `/auth/callback`, `/auth/password`, `/auth/signout` and the proxy |
+| Lint / types | 0 errors / pass |
+
+Not run: sign-in through real WorkOS (hosted pages, WorkOS-sent emails, its acceptance of the
+bcrypt imports), real Google/GitHub consent, Vercel's own limits, anything against the real
+Supabase project or a hosted target database. The first full live run was lost to the dev
+machine running out of memory with two dev servers; the results above are from one server at
+a time.
+
+## Authentication phase (26 Nov 2026)
 
 Supabase Auth live mode, read-only guests, onboarding. All runs below were executed after
 the auth work landed.
