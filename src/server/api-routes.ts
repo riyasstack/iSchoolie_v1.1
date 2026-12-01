@@ -63,7 +63,11 @@ export const routes: RouteDef[] = [
       await prisma.$queryRaw`SELECT 1`;
       // Live mode: which sign-in settings are missing (names only, never values).
       const signIn = env.mode === "live" ? { configured: workosMissing().length === 0, missing: workosMissing(), apiKey: workosApiKeySet() } : undefined;
-      return { ok: true, mode: env.mode, time: new Date().toISOString(), ...(signIn ? { signIn } : {}) };
+      // Realtime transport; while it isn't Ably, the names (never values) of Ably-like variables
+      // this deployment can see, to spot a misnamed or mis-scoped key.
+      const transport = realtimeTransport();
+      const realtime = transport === "ably" ? { transport } : { transport, ablyLikeVariables: Object.keys(process.env).filter((k) => /ably/i.test(k)) };
+      return { ok: true, mode: env.mode, time: new Date().toISOString(), ...(signIn ? { signIn } : {}), realtime };
     },
   },
   // ------------------------------------------------------------------ session
