@@ -251,6 +251,38 @@ test("realtime: the other person's typing shows as a bubble, then their message 
   await expect(bubble).toHaveCount(0);
 });
 
+test("switches move at once while saving, follow quick taps, and go back if the save fails", async ({ page }) => {
+  await openApp(page, "/settings/privacy_and_safety");
+  // Every save takes a second; one that isn't optimistic would sit still for that long.
+  let fail = false;
+  await page.route("**/api/me/*", async (r) => {
+    if (r.request().method() !== "PATCH") return r.continue();
+    await new Promise((x) => setTimeout(x, 1000));
+    return fail ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "INTERNAL", message: "Couldn’t save that." } }) }) : r.continue();
+  });
+  for (const name of ["Protect your posts", "Allow message requests from everyone", "Show read receipts"]) {
+    const sw = page.getByRole("switch", { name });
+    const before = await sw.getAttribute("aria-checked");
+    await sw.click();
+    await expect(sw).toHaveAttribute("aria-checked", before === "true" ? "false" : "true", { timeout: 500 });
+  }
+  await page.waitForTimeout(3500);
+
+  const receipts = page.getByRole("switch", { name: "Show read receipts" });
+  const start = await receipts.getAttribute("aria-checked");
+  for (let i = 0; i < 3; i++) await receipts.click();
+  await page.waitForTimeout(4500);
+  await expect(receipts).toHaveAttribute("aria-checked", start === "true" ? "false" : "true");
+
+  fail = true;
+  const protect = page.getByRole("switch", { name: "Protect your posts" });
+  const saved = (await protect.getAttribute("aria-checked"))!;
+  await protect.click();
+  await expect(protect).toHaveAttribute("aria-checked", saved === "true" ? "false" : "true", { timeout: 500 });
+  await expect(page.getByText("Couldn’t save that.")).toBeVisible();
+  await expect(protect).toHaveAttribute("aria-checked", saved);
+});
+
 test("video upload captures a poster frame in the browser", async ({ page }) => {
   const { readFileSync } = await import("node:fs");
   await openApp(page, "/compose/post");

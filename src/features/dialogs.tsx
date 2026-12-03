@@ -12,6 +12,7 @@ import { Spinner, UserSkeleton } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { get, post, put, del, errorMessage, newClientKey } from "@/lib/api";
 import { compactCount } from "@/lib/format";
+import { useInstant } from "./use-instant";
 import type { ConversationDTO, ListDTO, UserDTO } from "@/lib/types";
 
 type ReportTarget = { type: "POST" | "USER" | "MESSAGE" | "LIST"; id: string; label: string };
@@ -137,23 +138,21 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
 // -------------------------------------------------------------- list membership
 function ListMembershipDialog({ handle, onClose }: { handle: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const toast = useToast();
   const q = useQuery({ queryKey: ["list-membership", handle], queryFn: () => get<{ list: ListDTO; isMember: boolean }[]>(`/users/${handle}/list-membership`) });
-  const [pending, setPending] = useState<Record<string, boolean>>({});
-  const toggle = async (listId: string, on: boolean) => {
-    setPending((p) => ({ ...p, [listId]: true }));
-    try {
-      if (on) await put(`/lists/${listId}/members/${handle}`);
-      else await del(`/lists/${listId}/members/${handle}`);
-      qc.setQueryData<{ list: ListDTO; isMember: boolean }[]>(["list-membership", handle], (old) => old?.map((r) => (r.list.id === listId ? { ...r, isMember: on } : r)));
+  const toggle = useInstant<{ listId: string; on: boolean }, unknown>({
+    id: `list-membership:${handle}`,
+    data: [["list-membership", handle]],
+    show: ({ listId, on }) => {
+      const set = (isMember: boolean) => qc.setQueryData<{ list: ListDTO; isMember: boolean }[]>(["list-membership", handle], (old) => old?.map((r) => (r.list.id === listId ? { ...r, isMember } : r)));
+      set(on);
+      return () => set(!on);
+    },
+    save: ({ listId, on }) => (on ? put(`/lists/${listId}/members/${handle}`) : del(`/lists/${listId}/members/${handle}`)),
+    saved: () => {
       qc.invalidateQueries({ queryKey: ["lists"] });
       qc.invalidateQueries({ queryKey: ["list"] });
-    } catch (e) {
-      toast({ text: errorMessage(e), tone: "error" });
-    } finally {
-      setPending((p) => ({ ...p, [listId]: false }));
-    }
-  };
+    },
+  });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title="Pick a Circle" fullScreenMobile headerAction={<Button size="sm" variant="inverse" onClick={onClose} className="mr-2">Done</Button>}>
       <Link href="/i/lists/create" onClick={onClose} className="block border-b border-line px-4 py-4 text-accent-text hover:bg-hover">
@@ -163,7 +162,7 @@ function ListMembershipDialog({ handle, onClose }: { handle: string; onClose: ()
       {q.isError && <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />}
       {q.data?.length === 0 && <p className="px-4 py-6 text-fg2">You haven’t created any Circles yet.</p>}
       {q.data?.map(({ list, isMember }) => (
-        <button key={list.id} type="button" disabled={pending[list.id]} aria-pressed={isMember} onClick={() => toggle(list.id, !isMember)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-hover disabled:opacity-60">
+        <button key={list.id} type="button" aria-pressed={isMember} onClick={() => toggle.mutate({ listId: list.id, on: !isMember })} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-hover">
           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-subtle">
             {list.bannerUrl && <img src={list.bannerUrl} alt="" className="h-full w-full object-cover" />}
           </div>

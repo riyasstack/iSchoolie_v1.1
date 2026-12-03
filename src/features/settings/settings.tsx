@@ -15,6 +15,7 @@ import { applyPreferences, useSession } from "@/components/providers";
 import { get, patch, post, del, put, errorMessage } from "@/lib/api";
 import { validateHandle } from "@/lib/text";
 import { useDemoControls } from "../demo-controls";
+import { useInstant } from "../use-instant";
 import { SHORTCUTS } from "../shortcuts";
 import { UserCell } from "../profiles/people";
 import { PostCard } from "../posts/post-card";
@@ -71,28 +72,23 @@ export function SettingsIndex() {
 
 function usePrefs() {
   const qc = useQueryClient();
-  const toast = useToast();
   const s = useSession();
-  const m = useMutation({
-    mutationFn: (patchBody: Partial<PreferencesDTO>) => patch<PreferencesDTO>("/me/preferences", patchBody),
-    onMutate: (p) => {
-      const prev = qc.getQueryData<SessionDTO>(["session"]);
-      if (prev) {
-        const next = { ...prev, preferences: { ...prev.preferences, ...p } };
-        qc.setQueryData(["session"], next);
-        applyPreferences(next.preferences);
-      }
-      return { prev };
+  const apply = (p: Partial<PreferencesDTO>) => {
+    const next = qc.setQueryData<SessionDTO>(["session"], (old) => (old ? { ...old, preferences: { ...old.preferences, ...p } } : old));
+    if (next) applyPreferences(next.preferences);
+  };
+  const m = useInstant<Partial<PreferencesDTO>, PreferencesDTO>({
+    id: "preferences",
+    data: [["session"]],
+    show: (p) => {
+      const before = qc.getQueryData<SessionDTO>(["session"])?.preferences ?? s.preferences;
+      const undo = Object.fromEntries(Object.keys(p).map((k) => [k, before[k as keyof PreferencesDTO]])) as Partial<PreferencesDTO>;
+      apply(p);
+      return () => apply(undo);
     },
-    onError: (e, _p, c) => {
-      if (c?.prev) {
-        qc.setQueryData(["session"], c.prev);
-        applyPreferences(c.prev.preferences);
-      }
-      toast({ text: errorMessage(e), tone: "error" });
-    },
-    onSuccess: (p) => {
-      qc.setQueryData<SessionDTO>(["session"], (old) => (old ? { ...old, preferences: p } : old));
+    save: (p) => patch<PreferencesDTO>("/me/preferences", p),
+    saved: (p) => {
+      apply(p);
       // Feed/notification filters changed: refetch the affected lists.
       qc.invalidateQueries({ queryKey: ["notifications"] });
       qc.invalidateQueries({ queryKey: ["badges"] });
@@ -100,6 +96,8 @@ function usePrefs() {
   });
   return { prefs: s.preferences, set: (p: Partial<PreferencesDTO>) => m.mutate(p) };
 }
+
+type AccountSettings = { isProtected: boolean; dmPolicy: "EVERYONE" | "FOLLOWING" };
 
 function Section({ title, children, desc }: { title: string; desc?: ReactNode; children: ReactNode }) {
   return (
@@ -222,16 +220,22 @@ function LiveSecurity() {
 export function PrivacySettings() {
   const s = useSession();
   const qc = useQueryClient();
-  const toast = useToast();
   const { prefs, set } = usePrefs();
-  const account = useMutation({
-    mutationFn: (body: { isProtected?: boolean; dmPolicy?: "EVERYONE" | "FOLLOWING" }) => patch<{ isProtected: boolean; dmPolicy: "EVERYONE" | "FOLLOWING" }>("/me/account", body),
-    onSuccess: (r) => {
-      qc.setQueryData<SessionDTO>(["session"], (old) => (old ? { ...old, actor: { ...old.actor, isProtected: r.isProtected, dmPolicy: r.dmPolicy } } : old));
+  const apply = (a: Partial<AccountSettings>) => qc.setQueryData<SessionDTO>(["session"], (old) => (old ? { ...old, actor: { ...old.actor, ...a } } : old));
+  const account = useInstant<Partial<AccountSettings>, AccountSettings>({
+    id: "account",
+    data: [["session"]],
+    show: (a) => {
+      const { isProtected, dmPolicy } = qc.getQueryData<SessionDTO>(["session"])?.actor ?? s.actor;
+      apply(a);
+      return () => apply({ isProtected, dmPolicy });
+    },
+    save: (a) => patch<AccountSettings>("/me/account", a),
+    saved: ({ isProtected, dmPolicy }) => {
+      apply({ isProtected, dmPolicy });
       qc.invalidateQueries({ queryKey: ["profile"] });
       qc.invalidateQueries({ queryKey: ["follow-requests"] });
     },
-    onError: (e) => toast({ text: errorMessage(e), tone: "error" }),
   });
   return (
     <div>

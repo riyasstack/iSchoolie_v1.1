@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { get, post, put, patch, del, uploadFile, errorMessage, ApiError } from "@/lib/api";
 import { LIST_DESC_MAX, LIST_NAME_MAX, graphemeLength } from "@/lib/text";
 import { Timeline } from "../timeline/timeline";
+import { useInstant } from "../use-instant";
 import { UserCell } from "../profiles/people";
 import { useDialogs } from "../dialogs";
 import type { ListDTO, MediaDTO, UserDTO, UserListItem } from "@/lib/types";
@@ -91,8 +92,22 @@ function useListMutations(id: string) {
     qc.setQueryData(["list", id], l);
     qc.invalidateQueries({ queryKey: ["lists"] });
   };
-  const sub = useMutation({ mutationFn: (on: boolean) => (on ? put<ListDTO>(`/lists/${id}/subscription`) : del<ListDTO>(`/lists/${id}/subscription`)), onSuccess: set, onError: (e) => toast({ text: errorMessage(e), tone: "error" }) });
-  const pin = useMutation({ mutationFn: (on: boolean) => (on ? put<ListDTO>(`/lists/${id}/pin`) : del<ListDTO>(`/lists/${id}/pin`)), onSuccess: (l) => { set(l); toast({ text: l.viewer.pinned ? "Circle pinned" : "Circle unpinned" }); }, onError: (e) => toast({ text: errorMessage(e), tone: "error" }) });
+  const flag = (name: "subscribed" | "pinned") => (on: boolean) => {
+    const write = (v: boolean) => qc.setQueryData<ListDTO>(["list", id], (old) => (old ? { ...old, viewer: { ...old.viewer, [name]: v } } : old));
+    write(on);
+    return () => write(!on);
+  };
+  const sub = useInstant<boolean, ListDTO>({ id: `list-follow:${id}`, data: [["list", id]], show: flag("subscribed"), save: (on) => (on ? put<ListDTO>(`/lists/${id}/subscription`) : del<ListDTO>(`/lists/${id}/subscription`)), saved: set });
+  const pin = useInstant<boolean, ListDTO>({
+    id: `list-pin:${id}`,
+    data: [["list", id]],
+    show: flag("pinned"),
+    save: (on) => (on ? put<ListDTO>(`/lists/${id}/pin`) : del<ListDTO>(`/lists/${id}/pin`)),
+    saved: (l) => {
+      set(l);
+      toast({ text: l.viewer.pinned ? "Circle pinned" : "Circle unpinned" });
+    },
+  });
   return { sub, pin };
 }
 
@@ -161,7 +176,7 @@ export function ListView({ id }: { id: string }) {
           {l.viewer.isOwner ? (
             <Link href={`/i/lists/${l.id}/edit`}><Button variant="outline">Edit Circle</Button></Link>
           ) : (
-            <Button variant={l.viewer.subscribed ? "primary" : "outline"} disabled={sub.isPending} onClick={() => sub.mutate(!l.viewer.subscribed)}>
+            <Button variant={l.viewer.subscribed ? "primary" : "outline"} onClick={() => sub.mutate(!l.viewer.subscribed)}>
               {l.viewer.subscribed ? "Following" : "Follow"}
             </Button>
           )}

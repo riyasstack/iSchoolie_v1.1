@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus } from "lucide-react";
 import clsx from "clsx";
 import { PageHeader } from "@/components/layout/app-shell";
@@ -10,31 +10,44 @@ import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import { get, put, del, errorMessage, ApiError } from "@/lib/api";
 import { Timeline } from "../timeline/timeline";
+import { useInstant } from "../use-instant";
 import type { TopicDTO } from "@/lib/types";
 
-function useTopicFollow() {
+type Topics = { followed: TopicDTO[]; suggested: TopicDTO[] };
+
+function useTopicFollow(slug: string) {
   const qc = useQueryClient();
   const toast = useToast();
-  return useMutation({
-    mutationFn: (t: TopicDTO) => (t.following ? del<TopicDTO>(`/topics/${t.slug}/follow`) : put<TopicDTO>(`/topics/${t.slug}/follow`)),
-    onSuccess: (t) => {
-      qc.invalidateQueries({ queryKey: ["topics"] });
+  return useInstant<TopicDTO, TopicDTO>({
+    id: `topic:${slug}`,
+    data: [["topics"], ["topic", slug]],
+    show: (t) => {
+      const set = (following: boolean) => {
+        const one = (x: TopicDTO) => (x.slug === slug ? { ...x, following } : x);
+        qc.setQueryData<TopicDTO>(["topic", slug], (old) => (old ? one(old) : old));
+        qc.setQueryData<Topics>(["topics"], (old) => (old ? { followed: old.followed.map(one), suggested: old.suggested.map(one) } : old));
+      };
+      set(!t.following);
+      return () => set(t.following);
+    },
+    save: (t) => (t.following ? del<TopicDTO>(`/topics/${t.slug}/follow`) : put<TopicDTO>(`/topics/${t.slug}/follow`)),
+    saved: (t) => {
       qc.setQueryData(["topic", t.slug], t);
+      qc.invalidateQueries({ queryKey: ["topics"] });
       qc.invalidateQueries({ queryKey: ["timeline", "home"] });
       toast({ text: t.following ? `You’ll see posts about ${t.name} in Home.` : `You unfollowed ${t.name}.` });
     },
-    onError: (e) => toast({ text: errorMessage(e), tone: "error" }),
   });
 }
 
 export function TopicChip({ t }: { t: TopicDTO }) {
-  const m = useTopicFollow();
+  const m = useTopicFollow(t.slug);
   return (
     <span className={clsx("inline-flex items-center overflow-hidden rounded-xl border", t.following ? "border-accent bg-accent text-accent-on" : "border-line-strong")}>
       <Link href={`/i/topics/${t.slug}`} className="py-1 pl-3 pr-2 font-bold hover:underline">
         {t.name}
       </Link>
-      <button type="button" disabled={m.isPending} onClick={() => m.mutate(t)} aria-label={t.following ? `Unfollow interest ${t.name}` : `Follow interest ${t.name}`} className={clsx("grid h-8 w-8 place-items-center border-l", t.following ? "border-white/40" : "border-line-strong text-accent-text hover:bg-accent-soft")}>
+      <button type="button" onClick={() => m.mutate(t)} aria-label={t.following ? `Unfollow interest ${t.name}` : `Follow interest ${t.name}`} className={clsx("grid h-8 w-8 place-items-center border-l", t.following ? "border-white/40" : "border-line-strong text-accent-text hover:bg-accent-soft")}>
         {t.following ? <Check size={16} /> : <Plus size={16} />}
       </button>
     </span>
@@ -68,14 +81,14 @@ export function TopicsView() {
 }
 
 function TopicRow({ t }: { t: TopicDTO }) {
-  const m = useTopicFollow();
+  const m = useTopicFollow(t.slug);
   return (
     <li className="flex items-center gap-3 px-4 py-3 hover:bg-hover">
       <Link href={`/i/topics/${t.slug}`} className="min-w-0 flex-1">
         <div className="font-bold">{t.name}</div>
         <div className="text-sm text-fg2">{t.category} · {t.description}</div>
       </Link>
-      <Button size="sm" variant={t.following ? "primary" : "outline"} disabled={m.isPending} onClick={() => m.mutate(t)}>
+      <Button size="sm" variant={t.following ? "primary" : "outline"} onClick={() => m.mutate(t)}>
         {t.following ? "Following" : "Follow"}
       </Button>
     </li>
@@ -84,7 +97,7 @@ function TopicRow({ t }: { t: TopicDTO }) {
 
 export function TopicView({ slug }: { slug: string }) {
   const q = useQuery({ queryKey: ["topic", slug], queryFn: () => get<TopicDTO>(`/topics/${slug}`) });
-  const m = useTopicFollow();
+  const m = useTopicFollow(slug);
   if (q.isError)
     return (
       <div>
@@ -101,7 +114,7 @@ export function TopicView({ slug }: { slug: string }) {
           <h2 className="text-display font-extrabold">{t.name}</h2>
           <p className="mt-1 text-fg2">{t.description}</p>
           <p className="mt-1 text-sm text-fg2">{t.category} · {t.followerCount} follower{t.followerCount === 1 ? "" : "s"} in this demo</p>
-          <Button className="mt-3" variant={t.following ? "primary" : "outline"} disabled={m.isPending} onClick={() => m.mutate(t)}>
+          <Button className="mt-3" variant={t.following ? "primary" : "outline"} onClick={() => m.mutate(t)}>
             {t.following ? "Following" : "Follow"}
           </Button>
         </div>

@@ -19,6 +19,7 @@ import { QuotedPost } from "../posts/post-card";
 import { GifPlayer, VideoPlayer } from "../posts/post-media";
 import { EmojiPicker, GifPicker } from "../compose/pickers";
 import { useDialogs } from "../dialogs";
+import { useInstant } from "../use-instant";
 import { REALTIME_EVENT, useRealtimeConnected, type RealtimeDetail } from "../realtime";
 import { inspectVideo } from "@/lib/video";
 import type { ConversationDTO, MediaDTO, MessageDTO, UserDTO } from "@/lib/types";
@@ -461,9 +462,13 @@ function MessageBubble({ m, mine, group, showDate, onHidden, onReplace, onReport
   const [showActions, setShowActions] = useState(false);
   const myReaction = m.reactions.find((r) => r.userId === s.actor.id)?.emoji ?? null;
   const react = async (emoji: string | null) => {
+    // Shown at once; put back if it can't be saved.
+    const others = m.reactions.filter((r) => r.userId !== s.actor.id);
+    onReplace({ ...m, reactions: emoji ? [...others, { emoji, userId: s.actor.id, handle: s.actor.handle }] : others });
     try {
       onReplace(await put<MessageDTO>(`/messages/${m.id}/reaction`, { emoji }));
     } catch (e) {
+      onReplace(m);
       toast({ text: errorMessage(e), tone: "error" });
     }
   };
@@ -700,8 +705,23 @@ export function ConversationInfo({ id }: { id: string }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const results = useQuery({ queryKey: ["dm-recipients", search], queryFn: () => get<{ user: UserDTO; canMessage: boolean; reason: string | null }[]>(`/dm/recipients?q=${encodeURIComponent(search)}`), enabled: adding });
+  const mute = useInstant<boolean, ConversationDTO>({
+    id: `mute:${id}`,
+    data: [["conversation", id]],
+    show: (muted) => {
+      const set = (v: boolean) => qc.setQueryData<ConversationDTO>(["conversation", id], (old) => (old ? { ...old, muted: v } : old));
+      set(muted);
+      return () => set(!muted);
+    },
+    save: (muted) => patch<ConversationDTO>(`/conversations/${id}`, { muted }),
+    saved: (c) => {
+      qc.setQueryData(["conversation", id], c);
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+      qc.invalidateQueries({ queryKey: ["badges"] });
+    },
+  });
   const update = useMutation({
-    mutationFn: (body: { name?: string | null; muted?: boolean }) => patch<ConversationDTO>(`/conversations/${id}`, body),
+    mutationFn: (body: { name?: string | null }) => patch<ConversationDTO>(`/conversations/${id}`, body),
     onSuccess: (c) => {
       qc.setQueryData(["conversation", id], c);
       qc.invalidateQueries({ queryKey: ["conversations"] });
@@ -751,7 +771,7 @@ export function ConversationInfo({ id }: { id: string }) {
           )}
         </div>
       )}
-      <Toggle label="Snooze alerts" description="Hide this conversation’s unread badge." checked={c.muted} onChange={(v) => update.mutate({ muted: v })} icon={c.muted ? <BellOff size={18} /> : <Bell size={18} />} />
+      <Toggle label="Snooze alerts" description="Hide this conversation’s unread badge." checked={c.muted} onChange={(v) => mute.mutate(v)} icon={c.muted ? <BellOff size={18} /> : <Bell size={18} />} />
       <h2 className="border-t border-line px-4 pb-2 pt-4 text-heading font-extrabold">People</h2>
       <ul>
         {c.participants.filter((p) => p.active).map((p) => (
@@ -842,8 +862,8 @@ function Toggle({ label, description, checked, onChange, icon }: { label: string
         <span className="block">{label}</span>
         <span className="block text-sm text-fg2">{description}</span>
       </span>
-      <span className={clsx("relative h-6 w-[42px] shrink-0 rounded-full", checked ? "bg-switch-on" : "bg-line-strong")}>
-        <span className={clsx("absolute left-0 top-[2px] h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-[20px]" : "translate-x-[2px]")} />
+      <span className={clsx("relative h-6 w-[42px] shrink-0 rounded-full transition-colors duration-75", checked ? "bg-switch-on" : "bg-line-strong")}>
+        <span className={clsx("absolute left-0 top-[2px] h-5 w-5 rounded-full bg-white shadow transition-transform duration-75", checked ? "translate-x-[20px]" : "translate-x-[2px]")} />
       </span>
     </button>
   );

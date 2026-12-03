@@ -14,6 +14,7 @@ import { get, put, del, post, errorMessage, ApiError } from "@/lib/api";
 import { compactCount, joinedDate, displayUrlSafe } from "./profile-format";
 import { RichText } from "../posts/rich-text";
 import { Timeline } from "../timeline/timeline";
+import { useInstant } from "../use-instant";
 import { FollowButton } from "./people";
 import { useDialogs } from "../dialogs";
 import { PeopleList } from "../posts/detail";
@@ -126,6 +127,21 @@ function ProfileHeader({ p }: { p: ProfileDTO }) {
     },
     onError: (e) => toast({ text: errorMessage(e), tone: "error" }),
   });
+  const profileKey = ["profile", p.handle.toLowerCase()];
+  const bell = useInstant<boolean, ProfileDTO>({
+    id: `bell:${p.handle}`,
+    data: [profileKey],
+    show: (on) => {
+      const set = (notify: boolean) => qc.setQueryData<ProfileDTO>(profileKey, (old) => (old ? { ...old, relationship: { ...old.relationship, notify } } : old));
+      set(on);
+      return () => set(!on);
+    },
+    save: (on) => (on ? put<ProfileDTO>(`/users/${p.handle}/notify`) : del<ProfileDTO>(`/users/${p.handle}/notify`)),
+    saved: (np, on) => {
+      refresh(np);
+      toast({ text: on ? `You’ll get a notification in iSchoolie when @${p.handle} posts.` : `You won’t get alerts when @${p.handle} posts.` });
+    },
+  });
   const message = useMutation({
     mutationFn: () => post<ConversationDTO>("/conversations", { handles: [p.handle] }),
     onSuccess: (c) => router.push(`/messages/${c.id}`),
@@ -202,7 +218,7 @@ function ProfileHeader({ p }: { p: ProfileDTO }) {
                       aria-pressed={r.notify}
                       aria-label={r.notify ? "Turn off alerts for this account’s posts" : "Get notified when this account posts"}
                       title={r.notify ? "Turn off post alerts" : "Turn on post alerts"}
-                      onClick={() => act.mutate({ path: `/users/${p.handle}/notify`, method: r.notify ? "DELETE" : "PUT", msg: r.notify ? `You won’t get alerts when @${p.handle} posts.` : `You’ll get a notification in iSchoolie when @${p.handle} posts.` })}
+                      onClick={() => bell.mutate(!r.notify)}
                       className={r.notify ? "grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-on" : "grid h-9 w-9 place-items-center rounded-xl border border-line-strong text-fg hover:bg-hover-strong"}
                     >
                       {r.notify ? <BellRing size={18} /> : <Bell size={18} />}
