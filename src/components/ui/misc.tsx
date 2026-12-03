@@ -194,7 +194,7 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         onClick={() => onChange(!checked)}
         className={clsx("relative mt-0.5 h-[24px] w-[42px] shrink-0 rounded-full transition-colors disabled:opacity-50", checked ? "bg-switch-on" : "bg-line-strong")}
       >
-        <span className={clsx("absolute top-[2px] h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-[20px]" : "translate-x-[2px]")} />
+        <span className={clsx("absolute left-0 top-[2px] h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-[20px]" : "translate-x-[2px]")} />
       </button>
     </div>
   );
