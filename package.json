@@ -28,7 +28,7 @@
     "migrate:supabase": "tsx scripts/migrate-from-supabase.ts",
     "migrate:rehearse": "tsx scripts/rehearse-migration.ts",
     "dev:live": "node scripts/dev-live.mjs",
-    "vercel-build": "prisma generate && next build"
+    "vercel-build": "prisma generate && next build && sh scripts/vercel-migrate.sh"
   },
   "engines": {
     "node": ">=20.19"

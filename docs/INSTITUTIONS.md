@@ -2,7 +2,7 @@
 
 Schools, colleges and other organizations get a verified public page and a private workspace, and people connect to them with the one iSchoolie account they already have.
 
-> **Before deploying:** run the database migration first (`npm run db:migrate` with the production database URL). The new code reads the new tables on every page, so deploying it against an unmigrated database breaks the whole site. The Vercel build doesn't run migrations.
+> The code needs its database migration on every page. Production deployments on Vercel apply migrations before publishing; anywhere else, run `npm run db:migrate` first.
 
 ## How it fits together
 
@@ -68,7 +68,7 @@ The requested "Learning", "Educators" and "Opportunities" menu entries aren't th
 
 ## Migration and recovery
 
-The migration only adds tables, two columns on `Notification` and two enum values, and changes no existing rows. The previous version of the app keeps working on a migrated database, so to undo a release, redeploy the previous version and leave the tables in place. Usernames `institutions`, `workspace` and `feed` are now reserved; an existing account with one of those names would lose its profile address.
+The migration only adds tables, two columns on `Notification` and two enum values, and changes no existing rows. To undo a release, redeploy the previous version and leave the tables in place. First delete institution notices (`DELETE FROM "Notification" WHERE "type" = 'INSTITUTION'`): the previous version doesn't know that type and may fail to load alerts that contain it. Usernames `institutions`, `workspace` and `feed` are now reserved; an existing account with one of those names would lose its profile address.
 
 ## Tests
 

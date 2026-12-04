@@ -13,8 +13,8 @@ Production URL: **https://ischooliev21.vercel.app** (deployment-specific URLs su
 ## 1. Project settings
 
 - Framework preset: Next.js (also set by `vercel.json`)
-- Build command: `npm run vercel-build` = `prisma generate && next build`.
-  The build does **not** touch the database (see "Migrations" below).
+- Build command: `npm run vercel-build` (set by `vercel.json`). Production builds finish by
+  applying pending database migrations; if that fails, the new version isn't published.
 - Install command / output directory: defaults
 - Function region: the same region as the database (e.g. `hnd1` for Tokyo).
 
@@ -68,7 +68,8 @@ AUTH_INTEGRATION.md.
 
 ## 4. Migrations
 
-Run from your machine (or CI) with a direct connection, before deploying code that needs them:
+Production deployments apply them (`scripts/vercel-migrate.sh`). To run them yourself, use a
+direct connection:
 
 ```bash
 DIRECT_URL="postgresql://…direct-host…/db?sslmode=require" npm run db:migrate
