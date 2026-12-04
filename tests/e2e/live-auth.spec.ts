@@ -5,12 +5,12 @@
  * verification against the signing key, refresh, logout, onboarding and password changes.
  */
 import { test, expect } from "@playwright/test";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { GIFEncoder } from "gifenc";
 import { rand } from "./fixtures";
 import { LIVE_WORKOS as WORKOS, authkitOAuth, authkitPassword, authkitSignUp, expectAuthKit, logOut, onboard, session } from "./workos";
 
-const HEADERS = { "x-ischoolie-csrf": "1", origin: "http://localhost:3001", "content-type": "application/json" };
+const HEADERS = { "x-ischoolie-csrf": "1", origin: process.env.E2E_LIVE_URL ?? "http://localhost:3001", "content-type": "application/json" };
 
 /** An animated GIF over 4 MB (random pixels don't compress), so it uploads in parts. */
 function bigGif(): Buffer {
@@ -156,4 +156,49 @@ test("the session outlives its access token: parallel requests after expiry shar
   expect(after).not.toBe(before);
   await page.goto("/home");
   expect((await session(page)).actor.handle).toBe(handle);
+});
+
+test("the mobile app signs in through the website and gets its own session", async ({ page, playwright, baseURL }) => {
+  test.setTimeout(120_000);
+  const b64 = (b: Buffer) => b.toString("base64url");
+  const verifier = b64(randomBytes(32));
+  const state = b64(randomBytes(16));
+  const challenge = b64(createHash("sha256").update(verifier).digest());
+  const start = (redirect: string) => `/auth/app?${new URLSearchParams({ challenge, state, redirect })}`;
+
+  // Only the app can receive a sign-in.
+  await page.goto(start("https://evil.example/auth"));
+  await expect(page.getByRole("heading", { name: "Open this from the app" })).toBeVisible();
+
+  // Signed out: WorkOS first, then a username, then back to the confirmation.
+  await page.goto(start("ischoolie://auth"));
+  await expectAuthKit(page, WORKOS);
+  await page.getByRole("link", { name: "Sign up" }).click();
+  await authkitSignUp(page, WORKOS, { firstName: "App", email: newEmail(), password: `First-${rand()}-${rand()}` });
+  const handle = newHandle("a");
+  await onboard(page, handle);
+  await expect(page.getByText(`@${handle}`)).toBeVisible();
+
+  // The browser can't follow ischoolie:// here, so read where the app would be opened.
+  const approved = page.waitForResponse((r) => r.url().endsWith("/auth/app/approve"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  const to = new URL((await (await approved).headerValue("location"))!);
+  expect([to.protocol, to.host, to.searchParams.get("state")]).toEqual(["ischoolie:", "auth", state]);
+
+  // The app, with no browser cookies and no Origin header.
+  const app = await playwright.request.newContext({ baseURL });
+  const code = to.searchParams.get("code");
+  expect((await app.post("/api/app/token", { data: { code, verifier: b64(randomBytes(32)) } })).status()).toBe(400);
+  const { token } = (await (await app.post("/api/app/token", { data: { code, verifier } })).json()).data as { token: string };
+  const headers = { authorization: `Bearer ${token}` };
+  const me = (await (await app.get("/api/session", { headers })).json()).data;
+  expect([me.viewer, me.actor.handle]).toEqual(["member", handle]);
+  const text = `From the app ${rand()}`;
+  const posted = await app.post("/api/posts", { headers, data: { items: [{ text, mediaIds: [], poll: null }], clientKey: rand() + rand() } });
+  expect(posted.status()).toBe(200);
+  // Signing out of the app ends only the app's session.
+  await app.delete("/api/app/session", { headers });
+  expect((await app.get("/api/session", { headers })).status()).toBe(401);
+  expect((await session(page)).viewer).toBe("member");
+  await app.dispose();
 });

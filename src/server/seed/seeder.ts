@@ -72,6 +72,10 @@ export async function seedWorkspace(tx: Tx, workspaceId: string, now = new Date(
     return v;
   };
   await tx.user.createMany({ data: users });
+  // Lets a demo visitor try iSchoolie's side of institution verification by switching identity.
+  // Never in the live network (which live-bootstrap also fills from these fixtures).
+  const { kind } = await tx.demoWorkspace.findUniqueOrThrow({ where: { id: ws }, select: { kind: true } });
+  if (kind === "DEMO") await tx.platformGrant.create({ data: { workspaceId: ws, userId: U("ischoolie_team"), role: "ADMIN" } });
   await tx.preferences.createMany({ data: SEED_USERS.map((u) => ({ userId: U(u.handle), workspaceId: ws })) });
 
   // ---- graph -------------------------------------------------------------------

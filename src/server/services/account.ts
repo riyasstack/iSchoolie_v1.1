@@ -71,7 +71,7 @@ export async function getSession(ctx: RequestContext): Promise<SessionDTO> {
   if (!isMember(ctx)) {
     return {
       ...common,
-      actor: { id: ctx.actor.id, handle: "", displayName: ctx.viewer === "onboarding" ? "New account" : "Guest", avatarUrl: null, isProtected: false, demoTeamBadge: false, dmPolicy: "EVERYONE" },
+      actor: { id: ctx.actor.id, handle: "", displayName: ctx.viewer === "onboarding" ? "New account" : "Guest", avatarUrl: null, isProtected: false, demoTeamBadge: false, institution: null, dmPolicy: "EVERYONE" },
       preferences: { ...DEFAULT_PREFERENCES },
       badges: { notifications: 0, messages: 0, followRequests: 0 },
     };

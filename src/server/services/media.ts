@@ -37,7 +37,7 @@ async function save(key: string, data: Buffer) {
 }
 
 export const LIMITS = { IMAGE: 5 * 1024 * 1024, GIF: 15 * 1024 * 1024, VIDEO: 40 * 1024 * 1024 };
-const SCOPES = ["POST", "MESSAGE", "PROFILE", "LIST", "MOMENT"] as const;
+const SCOPES = ["POST", "MESSAGE", "PROFILE", "LIST", "MOMENT", "INSTITUTION"] as const;
 type Scope = (typeof SCOPES)[number];
 
 function sniff(buf: Buffer): { kind: "IMAGE" | "GIF" | "VIDEO"; mime: string } | null {
@@ -71,7 +71,7 @@ export async function upload(
   if (!type) throw new AppError("UNSUPPORTED_MEDIA", "Unsupported file. Use JPEG, PNG, WebP, GIF, MP4 or WebM.");
   if (type.kind === "IMAGE" && buf.length > LIMITS.IMAGE) throw new AppError("PAYLOAD_TOO_LARGE", "Images must be 5 MB or smaller.");
   if (type.kind === "GIF" && buf.length > LIMITS.GIF) throw new AppError("PAYLOAD_TOO_LARGE", "GIFs must be 15 MB or smaller.");
-  if (scope !== "POST" && scope !== "MESSAGE" && type.kind !== "IMAGE") throw invalid("Profile, circle and story images must be JPEG, PNG or WebP.");
+  if (scope !== "POST" && scope !== "MESSAGE" && type.kind !== "IMAGE") throw invalid("Profile, circle, story and institution images must be JPEG, PNG or WebP.");
 
   const id = crypto.randomUUID().replace(/-/g, "");
   const base = `ws/${ctx.workspace.id}/${id}`;
@@ -176,7 +176,8 @@ export async function deleteUnattached(ctx: RequestContext, id: string) {
   if (!m || m.ownerId !== ctx.actor.id) throw notFound("That file");
   if (m.postLinks.length || m.messageLinks.length) throw invalid("Attached media can’t be deleted separately.");
   const inUse = await prisma.user.count({ where: { OR: [{ avatarMediaId: id }, { bannerMediaId: id }] } });
-  if (inUse) throw invalid("This image is in use on a profile.");
+  const onInstitution = await prisma.institution.count({ where: { OR: [{ logoMediaId: id }, { coverMediaId: id }] } });
+  if (inUse || onInstitution) throw invalid("This image is in use on a profile.");
   await prisma.mediaAsset.delete({ where: { id } });
   await storage().delete(m.storageKey);
   if (m.thumbKey) await storage().delete(m.thumbKey);
@@ -207,8 +208,9 @@ export async function serveMedia(ctx: RequestContext, id: string, variant: strin
     const post = m.postLinks[0].post;
     if (postAccess(g, post) !== "ok") throw notFound("That file");
     if (post.author.isProtected) cache = "private, no-store";
-  } else if (m.scope === "CARD") {
-    // Link-card images are re-encoded copies of public web images; visible within the workspace.
+  } else if (m.scope === "CARD" || m.scope === "INSTITUTION") {
+    // Link-card images are re-encoded copies of public web images, and institution logos and covers
+    // are public identity; both are visible within the workspace.
   } else if (m.scope === "PROFILE" || m.scope === "LIST" || m.scope === "MOMENT") {
     // Profile/list/moment images are visible within the workspace, except across blocks.
     if (m.ownerId !== ctx.actor.id && authorAccess(g, { id: m.ownerId, isProtected: false, suspended: false }) === "blocked_by") throw notFound("That file");

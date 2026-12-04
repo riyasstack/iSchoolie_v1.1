@@ -3,11 +3,11 @@
  * (its pill background and label carry the rest of the emphasis).
  */
 import {
-  LayoutDashboard, Compass, Bell, Inbox, BookMarked, Users, UserRound, CircleEllipsis, Search, Settings, BookOpen, Shapes, PenLine,
+  LayoutDashboard, Compass, Bell, Inbox, BookMarked, Users, UserRound, Building2, CircleEllipsis, Search, Settings, BookOpen, Shapes, PenLine,
   type LucideIcon,
 } from "lucide-react";
 
-export type NavKey = "home" | "explore" | "notifications" | "messages" | "bookmarks" | "lists" | "profile" | "more" | "search" | "settings" | "moments" | "topics";
+export type NavKey = "home" | "explore" | "notifications" | "messages" | "bookmarks" | "lists" | "profile" | "more" | "search" | "settings" | "moments" | "topics" | "institutions";
 
 const ICONS: Record<NavKey, LucideIcon> = {
   home: LayoutDashboard,
@@ -22,6 +22,7 @@ const ICONS: Record<NavKey, LucideIcon> = {
   settings: Settings,
   moments: BookOpen,
   topics: Shapes,
+  institutions: Building2,
 };
 
 /** Display names for each space (iSchoolie's own vocabulary). */
@@ -38,6 +39,7 @@ export const SPACE_LABELS: Record<NavKey, string> = {
   settings: "Settings",
   moments: "Stories",
   topics: "Interests",
+  institutions: "Institutions",
 };
 
 export function NavIcon({ name, active, size = 22 }: { name: NavKey; active?: boolean; size?: number }) {

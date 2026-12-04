@@ -23,6 +23,7 @@
     "test:e2e": "playwright test",
     "postinstall": "prisma generate",
     "test:unit": "vitest run tests/unit",
+    "platform:grant": "tsx scripts/platform-grant.ts",
     "live:bootstrap": "tsx scripts/live-bootstrap.ts",
     "migrate:supabase": "tsx scripts/migrate-from-supabase.ts",
     "migrate:rehearse": "tsx scripts/rehearse-migration.ts",

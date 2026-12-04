@@ -60,7 +60,7 @@ test.describe("live mode — guest", () => {
     expect(home.ok()).toBe(true);
     const { data } = await home.json();
     const id = data.posts[0].id as string;
-    const like = await request.put(`/api/posts/${id}/like`, { headers: { "x-ischoolie-csrf": "1", origin: "http://localhost:3001" } });
+    const like = await request.put(`/api/posts/${id}/like`, { headers: { "x-ischoolie-csrf": "1", origin: process.env.E2E_LIVE_URL ?? "http://localhost:3001" } });
     expect(like.status()).toBe(401);
     expect((await like.json()).error.code).toBe("SIGN_UP_REQUIRED");
     expect((await request.get("/api/conversations")).status()).toBe(401);

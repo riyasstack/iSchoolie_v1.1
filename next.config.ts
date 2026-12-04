@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
   async redirects() {
-    return [{ source: "/hashtag/:tag", destination: "/search?q=%23:tag", permanent: false }];
+    return [{ source: "/feed", destination: "/home", permanent: false }, { source: "/hashtag/:tag", destination: "/search?q=%23:tag", permanent: false }];
   },
 };
 

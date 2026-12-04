@@ -10,6 +10,8 @@ export interface UserDTO {
   avatarUrl: string | null;
   isProtected: boolean;
   demoTeamBadge: boolean;
+  /** The verified institution this account officially represents. */
+  institution: { slug: string; name: string } | null;
 }
 
 export interface RelationshipDTO {
@@ -166,7 +168,7 @@ export interface UserListItem {
 }
 
 export type NotificationKind =
-  | "LIKE" | "REPOST" | "REPLY" | "MENTION" | "QUOTE" | "FOLLOW" | "FOLLOW_REQUEST" | "FOLLOW_ACCEPTED" | "SUBSCRIBED_POST";
+  | "LIKE" | "REPOST" | "REPLY" | "MENTION" | "QUOTE" | "FOLLOW" | "FOLLOW_REQUEST" | "FOLLOW_ACCEPTED" | "SUBSCRIBED_POST" | "INSTITUTION";
 
 export interface NotificationGroupDTO {
   key: string;
@@ -178,6 +180,8 @@ export interface NotificationGroupDTO {
   createdAt: string;
   unread: boolean;
   ids: string[];
+  /** INSTITUTION notices: what happened and where to act on it. */
+  notice: { text: string; href: string } | null;
 }
 
 export interface ConversationDTO {

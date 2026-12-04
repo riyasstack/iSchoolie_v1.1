@@ -10,7 +10,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import clsx from "clsx";
 import { Dialog as R } from "radix-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Search, X, MailPlus, Settings, HelpCircle, Paintbrush, Keyboard, UserCheck, User, Users, RotateCcw, FlaskConical, LogOut, LogIn, Flame, Sparkles, ArrowRight, ArrowLeft } from "lucide-react";
+import { ChevronDown, Search, X, MailPlus, Settings, HelpCircle, Paintbrush, Keyboard, UserCheck, User, Users, RotateCcw, FlaskConical, LogOut, LogIn, Flame, Sparkles, ArrowRight, ArrowLeft, Building2 } from "lucide-react";
 import { useIsGuest, useRequireAccount, useReturnTo, useSession } from "@/components/providers";
 import { Avatar, DisplayName, Menu, MenuItem } from "@/components/ui/misc";
 import { NavIcon, ComposeIcon, SPACE_LABELS, type NavKey } from "./nav-icons";
@@ -26,6 +26,7 @@ import { useGlide } from "@/components/ui/glide";
 import { PageTransition, scrollTopIfCurrent, useAutoHideChrome, useNavDirection, usePageKey } from "./page-motion";
 import type { ProfileDTO, TrendDTO, UserListItem } from "@/lib/types";
 import { signOut } from "@/lib/sign-out";
+import { InstitutionsMenu } from "./institutions-menu";
 
 const DrawerCtx = createContext<() => void>(() => {});
 export const useOpenDrawer = () => useContext(DrawerCtx);
@@ -48,6 +49,8 @@ function navActive(pathname: string, key: NavKey, handle: string): boolean {
       return pathname.startsWith("/i/topics");
     case "moments":
       return pathname.startsWith("/i/moments");
+    case "institutions":
+      return pathname.startsWith("/institutions") || pathname.startsWith("/for-");
     case "profile":
       return !!handle && (pathname.toLowerCase() === `/${handle.toLowerCase()}` || (pathname.toLowerCase().startsWith(`/${handle.toLowerCase()}/`) && !pathname.includes("/status/")));
     default:
@@ -59,9 +62,9 @@ export function AppShell({ children, modal }: { children: ReactNode; modal?: Rea
   const pathname = usePathname();
   const guest = useIsGuest();
   const [drawer, setDrawer] = useState(false);
-  const wide = pathname.startsWith("/messages") || pathname.startsWith("/settings");
+  const wide = /^\/(messages|settings|institutions|workspace|admin|for-)/.test(pathname);
   const hideBoard = wide || pathname.startsWith("/compose");
-  const fab = /^\/(home|explore|notifications|search|i\/topics|i\/lists$|[^/]+$)/.test(pathname) && !pathname.startsWith("/settings") && pathname !== "/messages";
+  const fab = /^\/(home|explore|notifications|search|i\/topics|i\/lists$|[^/]+$)/.test(pathname) && !wide;
   const inConversation = /^\/messages\/[^/]+$/.test(pathname) && pathname !== "/messages/compose" && pathname !== "/messages/requests";
   const pageKey = usePageKey(pathname);
   const traversal = useNavDirection(pageKey);
@@ -115,9 +118,10 @@ function TopBar({ onOpenDrawer }: { onOpenDrawer: () => void }) {
     <header role="banner" className="chrome-top topbar-blur sticky top-0 z-40 border-b border-line">
       <div className="mx-auto flex h-[var(--h-topbar)] max-w-[1260px] items-center gap-4 px-4">
         <Link href="/home" aria-label="iSchoolie home" className="flex shrink-0 items-center gap-2 rounded-xl py-1 pr-2">
-          <img src="/brand/ischoolie-symbol.png" alt="" width={34} height={34} className="rounded-lg" />
-          <span className="text-[1.2rem] font-semibold tracking-[-0.03em] text-fg">iSchoolie</span>
+          <img src="/brand/ischoolie-logo.svg" alt="" width={148} height={28} className="brand-light h-6 w-auto sm:h-7" />
+          <img src="/brand/ischoolie-logo-on-dark.svg" alt="" width={148} height={28} className="brand-dark h-6 w-auto sm:h-7" />
         </Link>
+        <InstitutionsMenu />
         <div className="hidden min-w-0 flex-1 justify-center md:flex">
           <div className="w-full max-w-[520px]">{!onSearch && <SearchBox />}</div>
         </div>
@@ -168,6 +172,7 @@ function SpacesSidebar() {
     { key: "explore", href: "/explore" },
     { key: "notifications", href: "/notifications", badge: s.badges.notifications },
     { key: "messages", href: "/messages", badge: s.badges.messages },
+    { key: "institutions", href: "/institutions" },
   ];
   const library: { key: NavKey; href: string; badge?: number }[] = [
     { key: "bookmarks", href: "/i/bookmarks" },
@@ -177,7 +182,7 @@ function SpacesSidebar() {
     { key: "profile", href: `/${s.actor.handle}` },
   ];
   // Guests browse public spaces only.
-  const mainItems = guest ? main.filter((it) => it.key === "home" || it.key === "explore") : main;
+  const mainItems = guest ? main.filter((it) => it.key === "home" || it.key === "explore" || it.key === "institutions") : main;
   const libraryItems = guest ? library.filter((it) => it.key === "topics" || it.key === "moments") : library;
   const activeKey = [...mainItems, ...libraryItems].find((it) => navActive(pathname, it.key, s.actor.handle))?.key ?? null;
   const glide = useGlide<HTMLElement>(activeKey, { className: "rounded-xl bg-hover-strong" });
@@ -273,6 +278,7 @@ function AccountMenu() {
         </div>
       </div>
       <MenuItem icon={<User />} href={`/${s.actor.handle}`}>Profile</MenuItem>
+      <MenuItem icon={<Building2 />} href="/workspace">My workspaces</MenuItem>
       <MenuItem icon={<Settings />} href="/settings">Settings and privacy</MenuItem>
       {s.capabilities.switchActor && <MenuItem icon={<FlaskConical />} onSelect={demo.openSwitcher}>Switch demo identity…</MenuItem>}
       {s.capabilities.resetWorkspace && <MenuItem icon={<RotateCcw />} onSelect={demo.openReset}>Reset demo workspace…</MenuItem>}
@@ -505,6 +511,8 @@ function MobileDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
             {!guest && link(`/${s.actor.handle}`, "profile", null, SPACE_LABELS.profile)}
             {!guest && link("/i/bookmarks", "bookmarks", null, SPACE_LABELS.bookmarks)}
             {!guest && link("/i/lists", "lists", null, SPACE_LABELS.lists)}
+            {!guest && link("/workspace", null, <Building2 size={22} />, "My workspaces")}
+            {link("/institutions", "institutions", null, SPACE_LABELS.institutions)}
             {link("/i/topics", "topics", null, SPACE_LABELS.topics)}
             {link("/i/moments", "moments", null, SPACE_LABELS.moments)}
             {!guest && link("/i/follower_requests", null, <UserCheck size={22} />, `Follow requests${s.badges.followRequests ? ` (${s.badges.followRequests})` : ""}`)}

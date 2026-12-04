@@ -19,6 +19,8 @@ Quote Posts). One responsive codebase for phone, tablet and desktop.
 - Screen/feature checklist with verification status: [docs/CHECKLIST.md](docs/CHECKLIST.md)
 - Test and performance results: [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md)
 - Visual references vs inferences: [docs/REFERENCE_NOTES.md](docs/REFERENCE_NOTES.md)
+- Institutions (verification, workspaces, students, guardians): [docs/INSTITUTIONS.md](docs/INSTITUTIONS.md)
+- Mobile app (Expo): [mobile/README.md](mobile/README.md)
 - Screenshots: [docs/screenshots/](docs/screenshots)
 
 ## Stack

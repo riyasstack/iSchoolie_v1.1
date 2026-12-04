@@ -56,6 +56,7 @@ enum MediaScope {
   LIST
   MOMENT
   CARD
+  INSTITUTION
 }
 
 enum DmPolicy {
@@ -93,6 +94,7 @@ enum NotificationType {
   FOLLOW_REQUEST
   FOLLOW_ACCEPTED
   SUBSCRIBED_POST
+  INSTITUTION
 }
 
 enum ScheduledStatus {
@@ -168,6 +170,30 @@ model DemoWorkspace {
   idempotency       IdempotencyRecord[]
   linkPreviews      LinkPreview[]
   mediaUploads      MediaUpload[]
+
+  platformGrants     PlatformGrant[]
+  institutions       Institution[]
+  applications       InstitutionApplication[]
+  verificationEvents VerificationEvent[]
+  privateFiles       PrivateFile[]
+  memberships        InstitutionMembership[]
+  roleGrants         InstitutionRoleGrant[]
+  academicYears      AcademicYear[]
+  academicTerms      AcademicTerm[]
+  departments        Department[]
+  programs           AcademicProgram[]
+  subjects           Subject[]
+  classSections      ClassSection[]
+  teacherAssignments TeacherAssignment[]
+  studentRecords     StudentRecord[]
+  studentEnrollments StudentEnrollment[]
+  enrollmentClaims   EnrollmentClaim[]
+  guardianLinks      GuardianLink[]
+  consentEvents      ConsentEvent[]
+  announcements      InstitutionAnnouncement[]
+  classResources     ClassResource[]
+  auditEvents        AuditEvent[]
+  appSessions        AppSession[]
 
   @@index([kind, expiresAt])
 }
@@ -259,6 +285,16 @@ model User {
   postEvents           PostEvent[]
   authIdentity         AuthIdentity?
   mediaUploads         MediaUpload[]
+
+  appSessions             AppSession[]
+  platformGrant           PlatformGrant?
+  institutionApplications InstitutionApplication[]
+  institutionMemberships  InstitutionMembership[]
+  studentRecords          StudentRecord[]
+  enrollmentClaims        EnrollmentClaim[]
+  guardianLinks           GuardianLink[]
+  /// Set when this account is an institution's official public account (drives its badge).
+  officialInstitution     Institution?
 
   @@unique([workspaceId, id])
   @@unique([workspaceId, handleLower])
@@ -788,6 +824,9 @@ model Notification {
   postId      String?
   post        Post?            @relation(fields: [workspaceId, postId], references: [workspaceId, id], onDelete: NoAction)
   // Unique per (event type, actor, target): retried requests cannot duplicate events.
+  // INSTITUTION notices only: what happened and where it can be acted on (no child details).
+  text        String?
+  href        String?
   dedupeKey   String
   createdAt   DateTime         @default(now())
   readAt      DateTime?
@@ -979,6 +1018,28 @@ model AuthIdentity {
   @@unique([provider, subject])
 }
 
+/// A signed-in mobile app (src/server/app-session.ts). Starts as a one-time code bound to a PKCE
+/// challenge, then holds the session token; only hashes are stored.
+model AppSession {
+  id              String        @id @default(uuid())
+  workspaceId     String
+  workspace       DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User          @relation(fields: [workspaceId, userId], references: [workspaceId, id], onDelete: Cascade)
+  /// WorkOS user and session behind the sign-in.
+  subject         String
+  workosSessionId String?
+  codeHash        String?       @unique
+  challenge       String?
+  tokenHash       String?       @unique
+  createdAt       DateTime      @default(now())
+  lastCheckedAt   DateTime      @default(now())
+  expiresAt       DateTime
+
+  @@index([workspaceId, userId])
+  @@index([expiresAt])
+}
+
 /// Uploaded file bytes for STORAGE_DRIVER=db (hosting without object storage).
 /// Keys mirror the other storage adapters ("ws/<workspace>/<id>.jpg", …).
 model StoredObject {
@@ -1005,4 +1066,643 @@ model MediaUpload {
 
   @@index([workspaceId, ownerId])
   @@index([expiresAt])
+}
+
+// ============================================================ institution ecosystem
+//
+// An Institution row exists only after iSchoolie staff approve an application. Everything an
+// institution owns references it with composite keys — (workspaceId, institutionId) and
+// (institutionId, id) — so a class, student or teacher of one institution can't be attached
+// to another, even by a forged id. WorkOS only proves who the person is: memberships, roles,
+// enrollments and guardian links live here and are checked on every request
+// (src/server/institutions/access.ts). See docs/INSTITUTIONS.md.
+
+enum InstitutionType {
+  SCHOOL
+  COLLEGE
+  UNIVERSITY
+  COACHING
+  TRAINING
+  OTHER
+}
+
+enum InstitutionStatus {
+  VERIFIED
+  SUSPENDED
+  REVOKED
+}
+
+enum PlatformRole {
+  REVIEWER
+  ADMIN
+}
+
+enum ApplicationKind {
+  NEW
+  OWNERSHIP_CLAIM
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  MORE_INFO
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum MembershipStatus {
+  INVITED
+  REQUESTED
+  ACTIVE
+  REJECTED
+  DECLINED
+  SUSPENDED
+  REVOKED
+  LEFT
+}
+
+enum ClassStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum AssignmentKind {
+  CLASS_TEACHER
+  SUBJECT_TEACHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  SUSPENDED
+  WITHDRAWN
+}
+
+enum ClaimStatus {
+  PENDING
+  NEEDS_INFO
+  APPROVED
+  REJECTED
+  DUPLICATE
+  CANCELED
+}
+
+enum GuardianLinkStatus {
+  REQUESTED
+  INVITED
+  PENDING_REVIEW
+  ACTIVE
+  REJECTED
+  REVOKED
+}
+
+enum AnnouncementAudience {
+  PUBLIC
+  STAFF
+  MEMBERS
+  CLASS
+}
+
+/// iSchoolie staff who may decide institution verification. Granted only by
+/// `npm run platform:grant` (never through the app).
+model PlatformGrant {
+  workspaceId String
+  workspace   DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String        @id
+  user        User          @relation(fields: [workspaceId, userId], references: [workspaceId, id], onDelete: Cascade)
+  role        PlatformRole
+  createdAt   DateTime      @default(now())
+
+  @@unique([workspaceId, userId])
+}
+
+model Institution {
+  id                      String            @id @default(uuid())
+  workspaceId             String
+  workspace               DemoWorkspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug                    String
+  type                    InstitutionType
+  status                  InstitutionStatus @default(VERIFIED)
+  legalName               String
+  name                    String
+  nameLower               String
+  description             String            @default("")
+  website                 String            @default("")
+  publicEmail             String            @default("")
+  publicPhone             String            @default("")
+  city                    String
+  state                   String
+  country                 String
+  programsOffered         String[]
+  logoMediaId             String?
+  coverMediaId            String?
+  /// Account whose public posts are the institution's official posts (linked by its own holder).
+  officialUserId          String?
+  officialUser            User?             @relation(fields: [workspaceId, officialUserId], references: [workspaceId, id], onDelete: NoAction)
+  acceptsStaffRequests    Boolean           @default(true)
+  acceptsEnrollmentClaims Boolean           @default(true)
+  verifiedAt              DateTime          @default(now())
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  applications       InstitutionApplication[]
+  verificationEvents VerificationEvent[]
+  memberships        InstitutionMembership[]
+  roleGrants         InstitutionRoleGrant[]
+  academicYears      AcademicYear[]
+  academicTerms      AcademicTerm[]
+  departments        Department[]
+  programs           AcademicProgram[]
+  subjects           Subject[]
+  classes            ClassSection[]
+  assignments        TeacherAssignment[]
+  students           StudentRecord[]
+  enrollments        StudentEnrollment[]
+  claims             EnrollmentClaim[]
+  guardianLinks      GuardianLink[]
+  consentEvents      ConsentEvent[]
+  announcements      InstitutionAnnouncement[]
+  resources          ClassResource[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, slug])
+  @@unique([workspaceId, officialUserId])
+  @@index([workspaceId, status, nameLower])
+  @@index([nameLower(ops: raw("gin_trgm_ops"))], type: Gin, map: "Institution_nameLower_trgm_idx")
+}
+
+model InstitutionApplication {
+  id             String            @id @default(uuid())
+  workspaceId    String
+  workspace      DemoWorkspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  applicantId    String
+  applicant      User              @relation(fields: [workspaceId, applicantId], references: [workspaceId, id], onDelete: Cascade)
+  kind           ApplicationKind   @default(NEW)
+  status         ApplicationStatus @default(DRAFT)
+  type           InstitutionType   @default(SCHOOL)
+  legalName      String            @default("")
+  name           String            @default("")
+  website        String            @default("")
+  officialEmail  String            @default("")
+  officialPhone  String            @default("")
+  address        String            @default("")
+  city           String            @default("")
+  state          String            @default("")
+  country        String            @default("")
+  description    String            @default("")
+  logoMediaId    String?
+  repName        String            @default("")
+  repPosition    String            @default("")
+  repEmail       String            @default("")
+  repPhone       String            @default("")
+  repAuthority   String            @default("")
+  acknowledgedAt DateTime?
+  submittedAt    DateTime?
+  reviewerId     String?
+  /// Latest message from the reviewer to the applicant.
+  reviewMessage  String            @default("")
+  decidedAt      DateTime?
+  /// The institution this created (NEW) or asks to take over (OWNERSHIP_CLAIM).
+  institutionId  String?
+  institution    Institution?      @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: NoAction)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  events VerificationEvent[]
+  files  PrivateFile[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, status, submittedAt])
+  @@index([workspaceId, applicantId])
+}
+
+/// Append-only review history of an application or institution.
+model VerificationEvent {
+  id            String                  @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  applicationId String?
+  application   InstitutionApplication? @relation(fields: [workspaceId, applicationId], references: [workspaceId, id], onDelete: NoAction)
+  institutionId String?
+  institution   Institution?            @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: NoAction)
+  actorId       String
+  action        String
+  note          String                  @default("")
+  /// Internal notes are shown to iSchoolie reviewers only.
+  internal      Boolean                 @default(false)
+  createdAt     DateTime                @default(now())
+
+  @@index([workspaceId, applicationId, createdAt])
+  @@index([workspaceId, institutionId, createdAt])
+}
+
+/// Documents that are never public: verification evidence and class resources. Served only by
+/// GET /api/private-files/:id after an access check; never through /api/media.
+model PrivateFile {
+  id             String                  @id @default(uuid())
+  workspaceId    String
+  workspace      DemoWorkspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedById   String
+  name           String
+  mime           String
+  bytes          Int
+  storageKey     String
+  /// What the document proves, e.g. "registration", "authorization".
+  kind           String                  @default("")
+  applicationId  String?
+  application    InstitutionApplication? @relation(fields: [workspaceId, applicationId], references: [workspaceId, id], onDelete: NoAction)
+  guardianLinkId String?
+  guardianLink   GuardianLink?           @relation(fields: [workspaceId, guardianLinkId], references: [workspaceId, id], onDelete: NoAction)
+  resourceId     String?                 @unique
+  resource       ClassResource?          @relation(fields: [workspaceId, resourceId], references: [workspaceId, id], onDelete: NoAction)
+  createdAt      DateTime                @default(now())
+
+  @@unique([workspaceId, resourceId])
+  @@index([workspaceId, applicationId])
+  @@index([workspaceId, guardianLinkId])
+}
+
+model InstitutionMembership {
+  id               String           @id @default(uuid())
+  workspaceId      String
+  workspace        DemoWorkspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId    String
+  institution      Institution      @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  userId           String
+  user             User             @relation(fields: [workspaceId, userId], references: [workspaceId, id], onDelete: Cascade)
+  status           MembershipStatus
+  title            String           @default("")
+  professionalName String           @default("")
+  subjects         String[]
+  qualifications   String           @default("")
+  experience       String           @default("")
+  message          String           @default("")
+  invitedById      String?
+  reviewedById     String?
+  reviewNote       String           @default("")
+  startedAt        DateTime?
+  endedAt          DateTime?
+  expiresAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  roles       InstitutionRoleGrant[]
+  assignments TeacherAssignment[]
+
+  @@unique([institutionId, userId])
+  @@unique([institutionId, id])
+  @@index([workspaceId, userId])
+  @@index([institutionId, status])
+}
+
+model InstitutionRoleGrant {
+  workspaceId   String
+  workspace     DemoWorkspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution           @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  membershipId  String
+  membership    InstitutionMembership @relation(fields: [institutionId, membershipId], references: [institutionId, id], onDelete: Cascade)
+  /// A key of ROLE_TEMPLATES (src/lib/institutions.ts).
+  role          String
+  grantedById   String
+  createdAt     DateTime              @default(now())
+
+  @@id([membershipId, role])
+  @@index([institutionId, role])
+}
+
+model AcademicYear {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  name          String
+  startsOn      DateTime      @db.Date
+  endsOn        DateTime      @db.Date
+  isCurrent     Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+
+  terms   AcademicTerm[]
+  classes ClassSection[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, name])
+}
+
+model AcademicTerm {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  yearId        String
+  year          AcademicYear  @relation(fields: [institutionId, yearId], references: [institutionId, id], onDelete: Cascade)
+  name          String
+  startsOn      DateTime      @db.Date
+  endsOn        DateTime      @db.Date
+
+  @@unique([yearId, name])
+}
+
+model Department {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  name          String
+
+  programs AcademicProgram[]
+  subjects Subject[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, name])
+}
+
+model AcademicProgram {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  departmentId  String?
+  department    Department?   @relation(fields: [institutionId, departmentId], references: [institutionId, id], onDelete: NoAction)
+  name          String
+
+  classes ClassSection[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, name])
+}
+
+model Subject {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  departmentId  String?
+  department    Department?   @relation(fields: [institutionId, departmentId], references: [institutionId, id], onDelete: NoAction)
+  name          String
+  code          String        @default("")
+
+  assignments TeacherAssignment[]
+  resources   ClassResource[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, name])
+}
+
+/// One section of a grade (or program year) in one academic year, e.g. "Grade 10 – A".
+model ClassSection {
+  id            String           @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution      @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  yearId        String
+  year          AcademicYear     @relation(fields: [institutionId, yearId], references: [institutionId, id], onDelete: NoAction)
+  programId     String?
+  program       AcademicProgram? @relation(fields: [institutionId, programId], references: [institutionId, id], onDelete: NoAction)
+  grade         String
+  section       String
+  status        ClassStatus      @default(DRAFT)
+  createdAt     DateTime         @default(now())
+
+  assignments   TeacherAssignment[]
+  enrollments   StudentEnrollment[]
+  claims        EnrollmentClaim[]
+  announcements InstitutionAnnouncement[]
+  resources     ClassResource[]
+
+  @@unique([institutionId, id])
+  @@unique([yearId, grade, section])
+}
+
+/// A teacher's responsibility for one class (and so one academic year). Ended rows are kept as
+/// history; partial unique indexes allow one active class teacher per class and one active
+/// assignment per teacher, class and subject (see the migration).
+model TeacherAssignment {
+  id            String                @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution           @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  classId       String
+  class         ClassSection          @relation(fields: [institutionId, classId], references: [institutionId, id], onDelete: Cascade)
+  membershipId  String
+  membership    InstitutionMembership @relation(fields: [institutionId, membershipId], references: [institutionId, id], onDelete: Cascade)
+  kind          AssignmentKind
+  subjectId     String?
+  subject       Subject?              @relation(fields: [institutionId, subjectId], references: [institutionId, id], onDelete: NoAction)
+  assignedById  String
+  startsAt      DateTime              @default(now())
+  endedAt       DateTime?
+
+  @@index([institutionId, classId])
+  @@index([membershipId])
+}
+
+/// The institution's own roster entry. `userId` is set only when an enrollment claim is approved.
+model StudentRecord {
+  id                 String        @id @default(uuid())
+  workspaceId        String
+  workspace          DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId      String
+  institution        Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  admissionNo        String
+  fullName           String
+  /// Used only to tell adults from minors for guardian access.
+  birthDate          DateTime?     @db.Date
+  status             StudentStatus @default(ACTIVE)
+  userId             String?
+  user               User?         @relation(fields: [workspaceId, userId], references: [workspaceId, id], onDelete: NoAction)
+  linkedAt           DateTime?
+  /// sha256 of the one-time enrollment code handed to the student; the code is never stored.
+  claimCodeHash      String?       @unique
+  claimCodeExpiresAt DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  enrollments StudentEnrollment[]
+  claims      EnrollmentClaim[]
+  guardians   GuardianLink[]
+
+  @@unique([institutionId, id])
+  @@unique([institutionId, admissionNo])
+  @@unique([institutionId, userId])
+  @@index([workspaceId, userId])
+}
+
+/// Which class a student is or was in. One active row per student (partial unique index).
+model StudentEnrollment {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  studentId     String
+  student       StudentRecord @relation(fields: [institutionId, studentId], references: [institutionId, id], onDelete: Cascade)
+  classId       String
+  class         ClassSection  @relation(fields: [institutionId, classId], references: [institutionId, id], onDelete: NoAction)
+  rollNumber    String        @default("")
+  startedAt     DateTime      @default(now())
+  endedAt       DateTime?
+  /// "transferred" | "withdrawn"
+  endReason     String?
+
+  @@index([institutionId, classId])
+  @@index([studentId])
+}
+
+model EnrollmentClaim {
+  id            String         @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution    @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  userId        String
+  user          User           @relation(fields: [workspaceId, userId], references: [workspaceId, id], onDelete: Cascade)
+  classId       String?
+  class         ClassSection?  @relation(fields: [institutionId, classId], references: [institutionId, id], onDelete: NoAction)
+  fullName      String
+  admissionNo   String         @default("")
+  rollNumber    String         @default("")
+  note          String         @default("")
+  status        ClaimStatus    @default(PENDING)
+  /// Set when the student entered a valid one-time code, or by the reviewer's confirmed method.
+  studentId     String?
+  student       StudentRecord? @relation(fields: [institutionId, studentId], references: [institutionId, id], onDelete: NoAction)
+  codeVerified  Boolean        @default(false)
+  method        String?
+  escalated     Boolean        @default(false)
+  flagged       Boolean        @default(false)
+  reviewedById  String?
+  reviewMessage String         @default("")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([institutionId, status])
+  @@index([workspaceId, userId])
+}
+
+/// One guardian ↔ one student. Access needs status ACTIVE, which needs a verified contact, a
+/// staff-validated relationship and the guardian's (and an adult student's) consent.
+model GuardianLink {
+  id                 String             @id @default(uuid())
+  workspaceId        String
+  workspace          DemoWorkspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId      String
+  institution        Institution        @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  studentId          String
+  student            StudentRecord      @relation(fields: [institutionId, studentId], references: [institutionId, id], onDelete: Cascade)
+  guardianId         String?
+  guardian           User?              @relation(fields: [workspaceId, guardianId], references: [workspaceId, id], onDelete: NoAction)
+  status             GuardianLinkStatus
+  guardianName       String
+  relationship       String
+  /// E.164. Contact details only; never an identifier or proof.
+  phone              String             @default("")
+  email              String             @default("")
+  codeHash           String?            @unique
+  codeExpiresAt      DateTime?
+  requestedById      String
+  /// "email" (WorkOS-verified address matches) or "callback" (staff called the contact on record).
+  contactMethod      String?
+  contactVerifiedAt  DateTime?
+  relationshipMethod String?
+  guardianConsentAt  DateTime?
+  studentConsentAt   DateTime?
+  scopes             String[]
+  reviewedById       String?
+  reviewMessage      String             @default("")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  files    PrivateFile[]
+  consents ConsentEvent[]
+
+  @@unique([workspaceId, id])
+  @@index([institutionId, status])
+  @@index([studentId])
+  @@index([workspaceId, guardianId])
+}
+
+/// Append-only consent log (granted and withdrawn).
+model ConsentEvent {
+  id             String        @id @default(uuid())
+  workspaceId    String
+  workspace      DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId  String
+  institution    Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  guardianLinkId String
+  guardianLink   GuardianLink  @relation(fields: [workspaceId, guardianLinkId], references: [workspaceId, id], onDelete: Cascade)
+  userId         String
+  /// "guardian" or "student"
+  party          String
+  granted        Boolean
+  version        String
+  createdAt      DateTime      @default(now())
+
+  @@index([guardianLinkId])
+}
+
+model InstitutionAnnouncement {
+  id            String               @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution          @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  audience      AnnouncementAudience
+  classId       String?
+  class         ClassSection?        @relation(fields: [institutionId, classId], references: [institutionId, id], onDelete: NoAction)
+  title         String
+  body          String
+  authorId      String
+  createdAt     DateTime             @default(now())
+
+  @@index([institutionId, audience, createdAt])
+  @@index([classId])
+}
+
+model ClassResource {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String
+  institution   Institution   @relation(fields: [workspaceId, institutionId], references: [workspaceId, id], onDelete: Cascade)
+  classId       String
+  class         ClassSection  @relation(fields: [institutionId, classId], references: [institutionId, id], onDelete: Cascade)
+  subjectId     String?
+  subject       Subject?      @relation(fields: [institutionId, subjectId], references: [institutionId, id], onDelete: NoAction)
+  title         String
+  description   String        @default("")
+  url           String        @default("")
+  addedById     String
+  createdAt     DateTime      @default(now())
+
+  file PrivateFile?
+
+  @@unique([workspaceId, id])
+  @@index([classId, createdAt])
+}
+
+/// Who did what. Append-only: a trigger rejects updates. Ids are kept as plain text so the
+/// trail survives whatever it describes. Never holds identity numbers, codes or documents.
+model AuditEvent {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  workspace     DemoWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  institutionId String?
+  actorId       String
+  action        String
+  targetType    String
+  targetId      String
+  summary       String
+  createdAt     DateTime      @default(now())
+
+  @@index([workspaceId, institutionId, createdAt])
 }

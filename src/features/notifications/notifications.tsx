@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Heart, Repeat2, User, UserCheck, Bell, Settings, Lock } from "lucide-react";
+import { Heart, Repeat2, User, UserCheck, Bell, Settings, Lock, Building2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/app-shell";
 import { Avatar, EmptyState, ErrorState, LoadMore, RouteTabs } from "@/components/ui/misc";
 import { PostSkeleton } from "@/components/ui/spinner";
@@ -122,6 +122,11 @@ function NotificationRow({ g }: { g: NotificationGroupDTO }) {
     text = <>New post notification for {who}</>;
   }
   const target = g.post && isPost(g.post) ? g.post : null;
+  if (g.notice) {
+    icon = <Building2 size={24} className="text-accent-text" />;
+    text = g.notice.text;
+    href = g.notice.href;
+  }
   if ((g.type === "LIKE" || g.type === "REPOST" || g.type === "SUBSCRIBED_POST") && target) href = postPath(target);
   return (
     <article

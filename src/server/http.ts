@@ -9,6 +9,7 @@ import { AppError } from "./errors";
 import { log } from "./log";
 import { resolveRequestContext, type RequestContext } from "./context";
 import { isMember } from "./viewer";
+import { bearerToken } from "./app-session";
 
 export type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -120,7 +121,8 @@ export function createDispatcher(routes: RouteDef[], options: DispatcherOptions 
         throw new AppError(pathMatched ? "VALIDATION" : "NOT_FOUND", pathMatched ? "Method not allowed." : "Unknown API route.");
       }
       const { route, params } = match;
-      if (method !== "GET" && route.csrf !== false) {
+      // Bearer requests carry no cookies, so another site can't ride on them.
+      if (method !== "GET" && route.csrf !== false && !bearerToken(req.headers)) {
         if (!sameOrigin(req) || req.headers.get("x-ischoolie-csrf") !== "1") {
           throw new AppError("CSRF", "Cross-site request rejected.");
         }
@@ -186,7 +188,7 @@ export function createDispatcher(routes: RouteDef[], options: DispatcherOptions 
 
 /** Avoid logging ids verbatim; keep the route shape. */
 function routeLabel(path: string) {
-  return path.replace(/\/[a-z0-9]{20,}/gi, "/:id");
+  return path.replace(/\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z0-9]{20,})/gi, "/:id");
 }
 
 export function isUniqueViolation(err: unknown): boolean {

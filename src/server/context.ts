@@ -11,13 +11,14 @@
  * workspace (src/server/auth.ts). Without a session the viewer is a read-only guest.
  * See AUTH_INTEGRATION.md.
  */
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { prisma } from "./db";
 import { env } from "./env";
 import { AppError } from "./errors";
 import { SESSION_COOKIE, hashToken, verifyCookie } from "@/lib/session-token";
 import { signedInAccount, workosConfigured } from "./workos";
 import { contextFromAccount } from "./auth";
+import { bearerToken, contextFromAppToken } from "./app-session";
 
 export interface Capabilities {
   /** Demo-only: switch between seeded identities inside this workspace. */
@@ -46,8 +47,10 @@ const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 export async function resolveRequestContext(): Promise<RequestContext> {
   const mode = env.mode;
-  if (mode === "live") return resolveLiveContext();
-  return resolveDemoContext();
+  // The mobile app identifies itself with a bearer token only; cookies are never a fallback.
+  const bearer = bearerToken(await headers());
+  if (mode === "live") return bearer ? contextFromAppToken(bearer) : resolveLiveContext();
+  return resolveDemoContext(bearer);
 }
 
 /** Same as resolveRequestContext, but returns null instead of throwing for a missing/expired session. */
@@ -60,9 +63,8 @@ export async function tryResolveRequestContext(): Promise<RequestContext | null>
   }
 }
 
-async function resolveDemoContext(): Promise<RequestContext> {
-  const jar = await cookies();
-  const raw = jar.get(SESSION_COOKIE)?.value;
+async function resolveDemoContext(bearer: string | null): Promise<RequestContext> {
+  const raw = bearer ?? (await cookies()).get(SESSION_COOKIE)?.value;
   const token = await verifyCookie(raw, env.sessionSecret);
   if (!token) throw new AppError("SESSION_REQUIRED", "Start a demo session to continue.");
   const tokenHash = await hashToken(token);

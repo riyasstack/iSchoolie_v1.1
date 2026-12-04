@@ -5,7 +5,7 @@ const config = [
   ...next,
   ...nextTs,
   {
-    ignores: [".next/**", ".next-live/**", ".next-build/**", ".next-rehearsal/**", ".next-rehearsal-prod/**", "node_modules/**", "src/generated/**", ".data/**", "playwright-report/**", "test-results/**", "next-env.d.ts"],
+    ignores: [".next/**", ".next-live/**", ".next-build/**", ".next-rehearsal/**", ".next-rehearsal-prod/**", "node_modules/**", "mobile/**", "src/generated/**", ".data/**", "playwright-report/**", "test-results/**", "next-env.d.ts"],
   },
   {
     rules: {

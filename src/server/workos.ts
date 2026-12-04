@@ -69,6 +69,21 @@ export async function currentSessionId(): Promise<string | null> {
   }
 }
 
+/**
+ * Whether a WorkOS session was revoked (log out, password reset). Expired sessions don't count,
+ * and if WorkOS can't be asked the answer is no, until the next check.
+ */
+export async function workosSessionRevoked(userId: string, sessionId: string): Promise<boolean> {
+  if (!workosApiKeySet()) return false;
+  try {
+    const { data } = await (await workos()).userManagement.listSessions(userId, { limit: 100 });
+    return data.some((s) => s.id === sessionId && s.status === "revoked");
+  } catch (e) {
+    log("warn", "auth.sessionCheck", { error: e instanceof Error ? e.name : "unknown" });
+    return false;
+  }
+}
+
 /** The WorkOS API client (management calls need WORKOS_API_KEY). */
 export async function workos() {
   const { getWorkOS } = await import("@workos-inc/authkit-nextjs");

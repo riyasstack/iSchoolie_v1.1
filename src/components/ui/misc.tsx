@@ -31,13 +31,18 @@ export function Avatar({ user, size = 48, className }: { user: Pick<UserDTO, "av
 }
 
 // ---------------------------------------------------------------- Names
-export function DisplayName({ user, className }: { user: Pick<UserDTO, "displayName" | "isProtected" | "demoTeamBadge">; className?: string }) {
+export function DisplayName({ user, className }: { user: Pick<UserDTO, "displayName" | "isProtected" | "demoTeamBadge"> & Partial<Pick<UserDTO, "institution">>; className?: string }) {
   return (
     <span className={clsx("inline-flex min-w-0 items-center gap-0.5 font-bold", className)}>
       <span className="truncate">{user.displayName}</span>
       {user.demoTeamBadge && (
         <span title="iSchoolie demo team account (fictional badge; not identity verification)" className="inline-flex shrink-0">
           <BadgeCheck size={17} className="text-accent-text" aria-label="Demo team account" />
+        </span>
+      )}
+      {user.institution && (
+        <span title={`Official account of ${user.institution.name}, a verified institution`} className="inline-flex shrink-0">
+          <BadgeCheck size={17} className="text-accent-text" aria-label="Verified institution" />
         </span>
       )}
       {user.isProtected && <Lock size={14} className="shrink-0" aria-label="Protected account" />}

@@ -76,6 +76,8 @@ async function visibleRows(ctx: RequestContext, g: ViewerGraph, where: { mention
     fetched: rows.length,
     last: rows.at(-1)?.createdAt ?? null,
     rows: rows.filter((r) => {
+      // Access and safeguarding notices aren't social: mutes, blocks and filters don't hide them.
+      if (r.type === "INSTITUTION") return true;
       if (r.actor.suspended) return false;
       if (filteredFromNotifications(g, r.actorId, r.post?.textLower ?? null)) return false;
       if (prefs?.filterNotFollowing && !g.following.has(r.actorId)) return false;
@@ -98,13 +100,14 @@ export async function listNotifications(ctx: RequestContext, opts: { tab: "all" 
     const gk = GROUPABLE.has(r.type) ? `${r.type}:${r.postId ?? day}` : `${r.type}:${r.id}`;
     let grp = index.get(gk);
     if (!grp) {
-      grp = { key: gk, type: r.type, actors: [], actorCount: 0, postId: r.postId, post: null, createdAt: r.createdAt.toISOString(), unread: false, ids: [] };
+      grp = { key: gk, type: r.type, actors: [], actorCount: 0, postId: r.postId, post: null, createdAt: r.createdAt.toISOString(), unread: false, ids: [], notice: r.type === "INSTITUTION" ? { text: r.text ?? "", href: r.href ?? "/workspace" } : null };
       index.set(gk, grp);
       groups.push(grp);
     }
     grp.ids.push(r.id);
     if (!r.readAt) grp.unread = true;
-    if (!grp.actors.some((a) => a.id === r.actorId)) {
+    // Institution notices come from the institution or iSchoolie, not from whoever clicked.
+    if (r.type !== "INSTITUTION" && !grp.actors.some((a) => a.id === r.actorId)) {
       grp.actorCount++;
       if (grp.actors.length < 8) grp.actors.push(toUserDTO(r.actor));
     }

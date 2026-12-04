@@ -1,6 +1,7 @@
 /** Pages that only make sense with an account (everything else is browsable by guests in live mode). */
 const PRIVATE_PREFIXES = [
   "/messages", "/notifications", "/i/bookmarks", "/settings", "/compose", "/i/follower_requests",
+  "/workspace", "/admin", "/institutions/register", "/institutions/applications",
   "/i/lists/create", "/i/moments/create", "/i/connect", "/onboarding",
 ];
 const PRIVATE_PATTERNS = [/^\/i\/(lists|moments)\/[^/]+\/edit\/?$/];

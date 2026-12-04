@@ -38,10 +38,7 @@ avatars 48/40 px; post text 15/20 px; headings ~19 px bold; colors #14171A / #65
 
 ## Brand
 
-The supplied raster logo (`assets/brand/ischoolie-logo-master-1280.png`, symbol #1838E8,
-wordmark #141418) is the master. Derived assets (scripts/build-brand-assets.ts):
-exact color-to-alpha background removal, trimmed full logo, a crop of the existing symbol
-for compact placements and favicons, and a dark-surface variant that keeps the symbol
-pixels and recolors only the wordmark ink to a light neutral. Nothing was traced or redrawn.
-A second supplied file (`ischoolie-logo-master-2172.png`, pure #001CF0/black) is kept
-but unused because its colors don't match the brief's sampled values.
+The supplied logo (`assets/brand/ischoolie-logo.svg`, symbol #4409dd) and app icon
+(`assets/brand/ischoolie-app-icon.png`) are only cropped and resized by
+`npm run assets:brand`. Dark themes use an all-white logo, because the purple symbol is too
+dark to read there.

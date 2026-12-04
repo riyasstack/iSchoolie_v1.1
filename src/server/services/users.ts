@@ -3,13 +3,13 @@ import type { RequestContext } from "../context";
 import { AppError, notFound, forbidden, invalid } from "../errors";
 import { rateLimit } from "../ratelimit";
 import { authorAccess, canViewProfileContent, type ViewerGraph } from "../policy";
-import { loadViewerGraph, mediaUrl, relationshipsFor, toUserDTO, userSelect } from "./graph";
+import { loadViewerGraph, mediaUrl, relationshipsFor, toUserDTO, userSelect, type UserRow } from "./graph";
 import { notify, retractNotification, dedupeKeys } from "./notifications";
 import { validateHandle } from "@/lib/text";
 import type { ProfileDTO, UserListItem } from "@/lib/types";
 
 async function findByHandle(ctx: RequestContext, handle: string) {
-  const u = await prisma.user.findUnique({ where: { workspaceId_handleLower: { workspaceId: ctx.workspace.id, handleLower: handle.toLowerCase() } } });
+  const u = await prisma.user.findUnique({ where: { workspaceId_handleLower: { workspaceId: ctx.workspace.id, handleLower: handle.toLowerCase() } }, include: { officialInstitution: userSelect.officialInstitution } });
   if (!u) throw notFound("That account");
   return u;
 }
@@ -168,7 +168,7 @@ export async function setMute(ctx: RequestContext, handle: string, on: boolean) 
   return getProfile(ctx, handle);
 }
 
-async function userItems(ctx: RequestContext, g: ViewerGraph, users: { id: string; bio: string; handle: string; displayName: string; avatarMediaId: string | null; isProtected: boolean; demoTeamBadge: boolean; suspended: boolean }[]): Promise<UserListItem[]> {
+async function userItems(ctx: RequestContext, g: ViewerGraph, users: (UserRow & { bio: string })[]): Promise<UserListItem[]> {
   const visible = users.filter((u) => !u.suspended && !g.blockedBy.has(u.id));
   const rel = await relationshipsFor(prisma, ctx, g, visible.map((u) => u.id));
   return visible.map((u) => ({ user: toUserDTO(u), bio: u.bio, relationship: rel.get(u.id)!, isSelf: u.id === g.id }));

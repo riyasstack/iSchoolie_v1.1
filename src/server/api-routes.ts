@@ -21,6 +21,8 @@ import * as A from "./services/account";
 import { createMemberProfile, handleAvailable } from "./auth";
 import { workosApiKeySet, workosMissing } from "./workos";
 import { isMember } from "./viewer";
+import { institutionRoutes } from "./institutions/routes";
+import { bearerToken, endAppSession, exchangeAppCode } from "./app-session";
 import {
   createPostSchema, draftSchema, scheduleSchema, profileSchema, listSchema, momentSchema, messageSchema, altSchema,
   mutedWordSchema, reportSchema, preferencesSchema, accountSchema, idSchema, composeSchema,
@@ -137,6 +139,17 @@ export const routes: RouteDef[] = [
       return { ok: true };
     },
   },
+  // ------------------------------------------------------------------ mobile app sign-in
+  {
+    method: "POST",
+    pattern: "/app/token",
+    auth: false,
+    csrf: false,
+    handler: async ({ req, json }) => exchangeAppCode(await json(z.object({ code: z.string().min(20).max(100), verifier: z.string().min(43).max(128) })), clientKey(req)),
+  },
+  // Demo mode: the app gets its own private demo workspace, like a new browser does.
+  { method: "POST", pattern: "/app/demo", auth: false, csrf: false, handler: async ({ req }) => ({ token: (await S.provisionDemoSession(clientKey(req))).cookieValue }) },
+  { method: "DELETE", pattern: "/app/session", auth: false, csrf: false, handler: ({ req }) => endAppSession(bearerToken(req.headers)) },
   // ------------------------------------------------------------------ live onboarding
   {
     method: "GET",
@@ -389,6 +402,8 @@ export const routes: RouteDef[] = [
   { method: "POST", pattern: "/gifs", handler: async ({ ctx, json }) => { const b = await json(z.object({ file: z.string().max(60), scope: z.enum(["POST", "MESSAGE"]) })); return Media.pickBundledGif(ctx, b.file, b.scope); } },
   // ------------------------------------------------------------------ reports
   { method: "POST", pattern: "/reports", handler: async ({ ctx, json }) => A.createReport(ctx, await json(reportSchema)) },
+  // ------------------------------------------------------------------ institutions
+  ...institutionRoutes,
 ];
 
 /**

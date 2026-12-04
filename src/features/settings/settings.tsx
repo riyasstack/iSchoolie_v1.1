@@ -500,7 +500,7 @@ function PreviewPost() {
   // A static illustration of a post (not a real record).
   return (
     <div className="flex gap-3 p-4">
-      <img src="/brand/ischoolie-symbol.png" alt="" width={48} height={48} className="h-12 w-12 rounded-full bg-white p-1" />
+      <img src="/brand/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 rounded-full" />
       <div>
         <div className="flex gap-1"><b>iSchoolie</b> <span className="text-fg2">@ischoolie · 1m</span></div>
         <p className="text-post">At the heart of iSchoolie are short messages called posts — just like this one — which can include photos, videos, links, text, hashtags, and mentions like <span className="text-accent-text">@ischoolie_team</span>.</p>

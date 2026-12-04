@@ -42,6 +42,7 @@ export const userSelect = {
   isProtected: true,
   demoTeamBadge: true,
   suspended: true,
+  officialInstitution: { select: { slug: true, name: true, status: true } },
 } as const;
 
 export type UserRow = {
@@ -52,6 +53,7 @@ export type UserRow = {
   isProtected: boolean;
   demoTeamBadge: boolean;
   suspended: boolean;
+  officialInstitution: { slug: string; name: string; status: string } | null;
 };
 
 export function mediaUrl(id: string | null | undefined, variant?: "thumb"): string | null {
@@ -67,6 +69,8 @@ export function toUserDTO(u: UserRow): UserDTO {
     avatarUrl: mediaUrl(u.avatarMediaId),
     isProtected: u.isProtected,
     demoTeamBadge: u.demoTeamBadge,
+    // Read from the current status, so a suspended or revoked institution loses its badge at once.
+    institution: u.officialInstitution?.status === "VERIFIED" ? { slug: u.officialInstitution.slug, name: u.officialInstitution.name } : null,
   };
 }
 

@@ -105,10 +105,10 @@ export async function searchPeople(ctx: RequestContext, query: string, cursor?: 
 export async function typeahead(ctx: RequestContext, query: string) {
   const ws = ctx.workspace.id;
   const s = query.trim().toLowerCase();
-  if (!s) return { users: [], hashtags: [], topics: [] };
+  if (!s) return { users: [], hashtags: [], topics: [], institutions: [] };
   const g = await loadViewerGraph(prisma, ctx);
   const bare = s.replace(/^[@#]/, "");
-  const [users, tagRows, topics] = await Promise.all([
+  const [users, tagRows, topics, institutions] = await Promise.all([
     s.startsWith("#")
       ? Promise.resolve([])
       : prisma.user.findMany({ where: { workspaceId: ws, suspended: false, OR: [{ handleLower: { startsWith: bare } }, { displayName: { contains: bare, mode: "insensitive" } }] }, select: userSelect, take: 8 }),
@@ -116,11 +116,13 @@ export async function typeahead(ctx: RequestContext, query: string) {
       SELECT tag, COUNT(*) AS n FROM (SELECT unnest("hashtags") AS tag FROM "Post" WHERE "workspaceId" = ${ws} AND "deletedAt" IS NULL) t
       WHERE tag LIKE ${bare.replace(/[%_\\]/g, "") + "%"} GROUP BY tag ORDER BY n DESC LIMIT 5`,
     prisma.topic.findMany({ where: { workspaceId: ws, name: { contains: bare, mode: "insensitive" } }, take: 3 }),
+    s.startsWith("#") || s.startsWith("@") ? [] : prisma.institution.findMany({ where: { workspaceId: ws, status: "VERIFIED", nameLower: { contains: bare } }, select: { slug: true, name: true, city: true }, take: 3 }),
   ]);
   return {
     users: users.filter((u) => !g.blockedBy.has(u.id)).slice(0, 5).map(toUserDTO),
     hashtags: tagRows.map((r) => ({ tag: r.tag, count: Number(r.n) })),
     topics: topics.map((t) => ({ slug: t.slug, name: t.name })),
+    institutions,
   };
 }
 

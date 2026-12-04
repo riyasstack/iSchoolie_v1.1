@@ -124,7 +124,7 @@ export const RESERVED_HANDLES = new Set(
     "settings", "help", "api", "login", "logout", "signup", "signin", "about", "tos", "privacy",
     "hashtag", "intent", "share", "account", "admin", "static", "_next", "favicon.ico", "brand",
     "seed", "media", "status", "lists", "topics", "moments", "bookmarks", "connect", "offline",
-    "support", "root", "ischoolie", "null", "undefined", "follower_requests", "display",
+    "support", "root", "ischoolie", "null", "undefined", "institutions", "workspace", "feed", "follower_requests", "display",
     "keyboard_shortcuts", "onboarding", "auth", "guest", "reset", "forgot", "robots.txt", "sitemap.xml", "manifest.webmanifest", "icon.png", "apple-icon.png",
   ].map((s) => s.toLowerCase()),
 );

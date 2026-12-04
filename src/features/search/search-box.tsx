@@ -5,7 +5,7 @@ import { useIsGuest } from "@/components/providers";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, X, Clock, Hash, MessageSquareText, Bookmark } from "lucide-react";
+import { Search, X, Clock, Hash, MessageSquareText, Bookmark, Building2 } from "lucide-react";
 import clsx from "clsx";
 import { del, get } from "@/lib/api";
 import { Avatar, DisplayName } from "@/components/ui/misc";
@@ -19,6 +19,7 @@ interface Typeahead {
   users: UserDTO[];
   hashtags: { tag: string; count: number }[];
   topics: { slug: string; name: string }[];
+  institutions: { slug: string; name: string; city: string }[];
 }
 
 function useDebounced<T>(v: T, ms: number) {
@@ -50,6 +51,7 @@ export function SearchBox({ initial = "", autoFocus }: { initial?: string; autoF
     options.push({ key: "q", href: `/search?q=${encodeURIComponent(debounced)}`, render: <span>Search for “{debounced}”</span> });
     for (const h of ta.data?.hashtags ?? []) options.push({ key: `h${h.tag}`, href: `/search?q=${encodeURIComponent("#" + h.tag)}`, render: <span className="flex items-center gap-3"><Hash size={18} className="text-fg2" />#{h.tag} <span className="text-sm text-fg2">{h.count} posts</span></span> });
     for (const t of ta.data?.topics ?? []) options.push({ key: `t${t.slug}`, href: `/i/topics/${t.slug}`, render: <span className="flex items-center gap-3"><MessageSquareText size={18} className="text-fg2" />{t.name} <span className="text-sm text-fg2">Interest</span></span> });
+    for (const i of ta.data?.institutions ?? []) options.push({ key: `i${i.slug}`, href: `/institutions/${i.slug}`, render: <span className="flex items-center gap-3"><Building2 size={18} className="text-fg2" />{i.name} <span className="text-sm text-fg2">Verified institution · {i.city}</span></span> });
     for (const u of ta.data?.users ?? [])
       options.push({
         key: `u${u.id}`,

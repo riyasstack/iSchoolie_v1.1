@@ -15,6 +15,7 @@ import { publishScheduled } from "./services/compose";
 import { cleanupExpiredWorkspaces } from "./services/workspace";
 import { purgeExpiredUploads } from "./services/media";
 import { fetchAndStorePreview } from "./services/link-preview";
+import { purgeExpiredAppSessions } from "./app-session";
 import { log } from "./log";
 
 const LEASE_MS = 5 * 60_000;
@@ -58,6 +59,7 @@ export async function runJob(job: JobRow) {
     } else if (job.type === "cleanup_workspaces") {
       const n = await cleanupExpiredWorkspaces();
       const uploads = await purgeExpiredUploads();
+      await purgeExpiredAppSessions();
       outcome = `deleted ${n}${uploads ? `, ${uploads} abandoned uploads` : ""}`;
       await scheduleCleanup(15 * 60_000);
     } else {
