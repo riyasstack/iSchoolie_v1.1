@@ -52,19 +52,52 @@ The server stops with a clear message (never showing a password) when:
 
 `pnpm setup` fills all of them in for local development.
 
+## The database
+
+The tables are defined in `src/db/schema.ts` and built by the migrations in `drizzle/`:
+
+- `0000_baseline.sql`: today's tables, exactly as the old app built them
+- `0001_row_level_security.sql`: who may see and change which rows
+
+How the database protects data is explained in plain words in
+[docs/DATABASE_SECURITY.md](../docs/DATABASE_SECURITY.md).
+
+| Task | Command |
+|---|---|
+| Bring a database up to date (runs as the owner role, never as the app) | `pnpm --filter @ischoolie/api db:migrate` |
+| Change a table: edit `src/db/schema.ts`, then | `pnpm --filter @ischoolie/api db:generate --name=<what-changed>` |
+| Check the schema and the migrations agree (CI does this) | `pnpm --filter @ischoolie/api db:check` |
+
+Rules for migrations:
+- Only add things, or make the change reversible. Never drop or rename a column in the same
+  release as the code that stops using it.
+- Never run `prisma migrate` again: while the old website exists, this folder owns the schema.
+- Every query in the API goes through `withActor` (`src/db/tx.ts`). Outside it, the database
+  shows no rows at all.
+
 ## Tests
 
 ```powershell
 pnpm --filter @ischoolie/api test
 ```
 
-`test/env.test.ts` (settings), `test/app.test.ts` (headers, CORS, cross-site protection, size limit,
-`/v1`, health) and `test/zod.pipe.test.ts` run anywhere. `test/integration.test.ts` checks the real
-database roles and Valkey. It runs when these are set (CI sets them):
+These run anywhere:
+- `test/env.test.ts`: settings
+- `test/app.test.ts`: headers, CORS, cross-site protection, size limit, `/v1`, health
+- `test/zod.pipe.test.ts`
+- `test/valkey.test.ts`
+- `test/roles.test.ts`
+
+These need a real PostgreSQL 17 (and Valkey) and run when the variables below are set. CI sets
+them; locally they need `pnpm db:up`.
+- `test/integration.test.ts`: database roles, Valkey, refusing to start as the owner
+- `test/rls.test.ts`: row-level security; each run builds and drops a scratch database
+- `test/schema-parity.test.ts`: the new migrations build exactly the old tables
 
 ```powershell
 $env:TEST_DATABASE_URL = "<DATABASE_URL from .env>"
 $env:TEST_OWNER_DATABASE_URL = "<MIGRATION_DATABASE_URL from .env>"
+$env:TEST_SUPERUSER_DATABASE_URL = "postgresql://postgres:<POSTGRES_PASSWORD from .env>@127.0.0.1:5432/postgres"
 $env:TEST_VALKEY_URL = "<VALKEY_URL from .env>"
 pnpm --filter @ischoolie/api test
 ```
@@ -79,3 +112,8 @@ pnpm --filter @ischoolie/api test
 | `src/infra/database.ts` | PostgreSQL pool and the role check |
 | `src/infra/valkey.ts` | Valkey connection |
 | `src/health/health.controller.ts` | `GET /v1/health` |
+| `src/db/schema.ts` | The tables |
+| `src/db/tx.ts` | `withActor`: every query runs as one person, in one transaction |
+| `src/db/migrate.ts` | Applies migrations, as the owner role only |
+| `src/institutions/roles.ts` | Permissions and role templates (same as the website's) |
+| `drizzle/` | Migrations |

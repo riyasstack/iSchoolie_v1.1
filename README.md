@@ -45,6 +45,12 @@ Start the database and Valkey (they keep running in the background):
 pnpm db:up
 ```
 
+Bring the database's tables up to date (the first time, and whenever someone adds a migration):
+
+```powershell
+pnpm --filter @ischoolie/api db:migrate
+```
+
 Start the new server, then open http://127.0.0.1:3000/v1/health. It shows whether the database
 and Valkey answer.
 
@@ -86,6 +92,10 @@ from `docker-compose.yml` and scans for leaked secrets, vulnerable packages and 
 - **Database roles**: the server connects as `ischoolie_app`, which can read and write rows but
   can't create, change or drop tables, and whose queries stop after 5 seconds. Only migrations use
   `ischoolie_owner`. The server refuses to start as the owner or a superuser.
+- **The database checks permissions too** (row-level security): every query runs as one person,
+  and the database itself refuses rows that person may not see or change, so a bug in the server
+  can't show one school's students to another. History (audit, consent, verification) can only be
+  added to. Plain-language details: [docs/DATABASE_SECURITY.md](docs/DATABASE_SECURITY.md).
 - **Settings**: the server refuses to start if a setting is missing or still a placeholder, and
   in production if an allowed web address isn't `https`.
 - **Local services** listen on 127.0.0.1 only, with random passwords.
@@ -98,6 +108,8 @@ from `docker-compose.yml` and scans for leaked secrets, vulnerable packages and 
 | Text rules, dates, API types | `shared/src/` **and** `web/src/shared/` (keep both the same) |
 | Server settings | `api/src/config/env.ts` |
 | What every server response gets (security headers, allowed web addresses, size limit) | `api/src/app.ts` |
-| Database roles | `docker/postgres/roles.sql` |
+| Database roles | `docker/postgres/roles.sql`, `docker/postgres/database.sql` |
+| Database tables | `api/src/db/schema.ts`, then `pnpm --filter @ischoolie/api db:generate --name=<what-changed>` |
+| Who may see and change which rows | `api/drizzle/0001_row_level_security.sql` (add a new migration to change it) |
 
 More: [app/README.md](app/README.md) · [api/README.md](api/README.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (the old website)

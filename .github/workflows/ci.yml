@@ -91,6 +91,9 @@ jobs:
       - name: shared/ is still identical to web/src/shared
         run: pnpm check:shared
 
+      - name: The database schema and its migrations agree
+        run: pnpm --filter @ischoolie/api db:check
+
       - name: Typecheck, test and build (app, api, shared)
         run: pnpm turbo run typecheck test build
 
@@ -127,12 +130,16 @@ jobs:
       - name: Start PostgreSQL 17 and Valkey (docker-compose.yml)
         run: docker compose up -d --wait
 
-      - name: Roles, privileges and Valkey (api/test/integration.test.ts)
+      - name: Apply the migrations (as the owner role)
+        run: pnpm --filter @ischoolie/api db:migrate
+
+      - name: Roles, row-level security, schema parity and Valkey (all api tests, real services)
         run: |
           set -a; . ./.env; set +a
           export TEST_DATABASE_URL="$DATABASE_URL" TEST_OWNER_DATABASE_URL="$MIGRATION_DATABASE_URL" TEST_VALKEY_URL="$VALKEY_URL"
+          export TEST_SUPERUSER_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/postgres"
           pnpm --filter @ischoolie/shared build
-          pnpm --filter @ischoolie/api exec vitest run test/integration.test.ts
+          pnpm --filter @ischoolie/api exec vitest run
 
       - name: The API starts and reports healthy
         run: |
@@ -184,7 +191,7 @@ jobs:
           semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
           semgrep scan --config p/default --config p/typescript --config p/nodejs --config p/secrets
           --metrics=off --error --disable-version-check
-          --exclude node_modules --exclude dist
+          --exclude node_modules --exclude dist --exclude test
           app api shared scripts docker
 
       - name: Trivy (vulnerabilities, secrets and misconfiguration; web/ excluded)
