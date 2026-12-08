@@ -1,0 +1,37 @@
+{
+  "name": "@ischoolie/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The iSchoolie server: NestJS, REST under /v1.",
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node --env-file-if-exists=../.env dist/main.js",
+    "dev": "tsx watch --env-file-if-exists=../.env src/main.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^12.6.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

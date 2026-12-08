@@ -1,0 +1,46 @@
+# The three projects in this workspace. web/ (the old Next.js site) is not part of it: it keeps its
+# own npm lockfile and keeps deploying unchanged until it is retired.
+packages:
+  - app
+  - api
+  - shared
+
+# Supply-chain protection.
+# Only install versions published at least 7 days ago (in minutes), so a hijacked release has time
+# to be found and pulled before it can reach us.
+minimumReleaseAge: 10080
+# Exact versions allowed before they are 7 days old. Only versions the live app already shipped
+# (they were in mobile/package-lock.json on 8 Dec 2026). Remove this list after 9 Dec 2026, when
+# all of them are old enough; never add a range or a name without a version here.
+minimumReleaseAgeExclude:
+  - "@expo/cli@58.1.23"
+  - "@expo/metro-config@58.0.25"
+  - "@expo/metro-file-map@58.0.8"
+  - "@expo/metro-runtime@58.0.18"
+  - "@expo/router-server@58.0.25"
+  - "@noxcturnal/noxcturnal-darwin-arm64@0.2.2"
+  - "@noxcturnal/noxcturnal-darwin-x64@0.2.2"
+  - "@noxcturnal/noxcturnal-linux-arm64-gnu@0.2.2"
+  - "@noxcturnal/noxcturnal-linux-arm64-musl@0.2.2"
+  - "@noxcturnal/noxcturnal-linux-x64-gnu@0.2.2"
+  - "@noxcturnal/noxcturnal-linux-x64-musl@0.2.2"
+  - "@noxcturnal/noxcturnal-win32-arm64-msvc@0.2.2"
+  - "@noxcturnal/noxcturnal-win32-x64-msvc@0.2.2"
+  - "babel-preset-expo@58.0.28"
+  - "expo-file-system@58.0.16"
+  - "expo-modules-core@58.2.1"
+  - "expo-router@58.0.34"
+  - "expo-server@58.1.1"
+  - "expo@58.1.1"
+  - "noxcturnal@0.2.2"
+# Refuse a version whose publishing is less trustworthy than an earlier version of the same package
+# (for example, published without provenance after earlier versions had it).
+trustPolicy: no-downgrade
+
+# Install scripts: true = allowed, false = denied on purpose. Anything not listed is blocked and
+# fails the install, so a new script never runs without someone deciding.
+allowBuilds:
+  # Its script only prints a donation message.
+  core-js: false
+  # Checks that its native binary for this platform is installed (used by tsx in api/ dev mode).
+  esbuild: true

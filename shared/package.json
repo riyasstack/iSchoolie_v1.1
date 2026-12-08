@@ -1,0 +1,24 @@
+{
+  "name": "@ischoolie/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Text rules, formatting and API types used by both app/ and api/. A copy of web/src/shared until web/ retires (scripts/check-shared-copy.mjs keeps them identical).",
+  "type": "commonjs",
+  "exports": {
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "twitter-text": "3.1.0"
+  },
+  "devDependencies": {
+    "@types/twitter-text": "3.1.10",
+    "typescript": "6.0.3"
+  }
+}

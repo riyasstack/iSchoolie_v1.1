@@ -1,5 +1,5 @@
 {
-  "name": "ischoolie-mobile",
+  "name": "@ischoolie/app",
   "version": "0.1.0",
   "private": true,
   "main": "expo-router/entry",
@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "@types/twitter-text": "3.1.10"
   }
 }
