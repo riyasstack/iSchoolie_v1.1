@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const to = String(form.get("redirect"));
   if (!allowedAppRedirect(to)) return new NextResponse("Unknown app.", { status: 400 });
   try {
-    const code = await createAppCode(await resolveRequestContext(), String(form.get("challenge")), await currentSessionId());
+    const code = await createAppCode(await resolveRequestContext(), String(form.get("challenge")), await currentSessionId(), to);
     return new NextResponse(null, { status: 303, headers: { location: `${to}?${new URLSearchParams({ code, state: String(form.get("state")) })}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
   } catch (e) {
     if (e instanceof AppError) return new NextResponse(e.message, { status: e.status });

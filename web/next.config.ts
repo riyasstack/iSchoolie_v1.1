@@ -1,10 +1,37 @@
 import type { NextConfig } from "next";
 
+/**
+ * Content-Security-Policy (production only: development needs eval and the dev server's socket).
+ * Scripts and styles may come only from this site. Inline scripts are still allowed because
+ * statically built pages can't carry per-request nonces (Next.js guide "Content Security Policy");
+ * a nonce-based policy is the next step. Everything else is locked down: no plugins, no framing,
+ * no <base> hijack, network calls only to this site and Ably (live updates), and forms may only
+ * post here or hand a sign-in code to the iSchoolie app (ischoolie://) or its web version.
+ */
+function contentSecurityPolicy(): string {
+  const appWeb = (process.env.APP_WEB_ORIGINS ?? "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+  const ably = ["https://*.ably.io", "wss://*.ably.io", "https://*.ably.net", "wss://*.ably.net", "https://*.ably-realtime.com", "wss://*.ably-realtime.com"];
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${ably.join(" ")}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+    `form-action 'self' ischoolie: ${appWeb.join(" ")}`.trim(),
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  ...(process.env.NODE_ENV === "production" ? [{ key: "Content-Security-Policy", value: contentSecurityPolicy() }] : []),
 ];
 
 const nextConfig: NextConfig = {

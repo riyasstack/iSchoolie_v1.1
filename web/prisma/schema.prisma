@@ -1032,6 +1032,8 @@ model AppSession {
   codeHash        String?       @unique
   challenge       String?
   tokenHash       String?       @unique
+  /// Signed in from the Expo web app (a browser): shorter lifetime than a phone.
+  web             Boolean       @default(false)
   createdAt       DateTime      @default(now())
   lastCheckedAt   DateTime      @default(now())
   expiresAt       DateTime

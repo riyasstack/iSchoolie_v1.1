@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/server/database/db";
 import { contextFromAccount, createMemberProfile, type SignedInAccount } from "@/server/auth/auth";
-import { allowedAppRedirect, bearerToken, contextFromAppToken, createAppCode, endAppSession, exchangeAppCode } from "@/server/auth/app-session";
+import { allowedAppRedirect, bearerToken, contextFromAppToken, createAppCode, endAppSession, exchangeAppCode, sessionExpiry } from "@/server/auth/app-session";
 import { createDispatcher } from "@/server/api/http";
 import { hashToken, newToken } from "@/lib/session-token";
 import { expectCode, key } from "./helpers";
@@ -14,9 +14,9 @@ vi.mock("@/server/auth/workos", async (original) => ({ ...(await original<typeof
 
 const account: SignedInAccount = { id: `user_${crypto.randomUUID()}`, email: `${key()}@example.test`, emailVerified: true, name: "" };
 let ctx: RequestContext;
-const signIn = async () => {
+const signIn = async (redirect?: string) => {
   const verifier = newToken();
-  const code = await createAppCode(ctx, await hashToken(verifier), "session_1");
+  const code = await createAppCode(ctx, await hashToken(verifier), "session_1", redirect);
   return { code, verifier };
 };
 
@@ -30,6 +30,22 @@ afterAll(async () => {
 });
 
 describe("mobile app sign-in", () => {
+  it("gives browser sign-ins a shorter life than phone sign-ins", async () => {
+    const DAY = 86400_000;
+    const days = (d: Date | undefined) => Math.round(((d?.getTime() ?? 0) - Date.now()) / DAY);
+    const phone = await exchangeAppCode(await signIn(), "t");
+    const web = await exchangeAppCode(await signIn("https://ischoolie.expo.app/auth"), "t");
+    const row = async (t: string) => prisma.appSession.findUnique({ where: { tokenHash: await hashToken(t) } });
+    expect([(await row(phone.token))?.web, days((await row(web.token))?.expiresAt)]).toEqual([false, 7]);
+    expect([(await row(web.token))?.web, days((await row(phone.token))?.expiresAt)]).toEqual([true, 60]);
+    // A browser session also ends 30 days after sign-in, however often it is used.
+    const createdAt = new Date(Date.now() - 27 * DAY);
+    expect(Math.round((sessionExpiry({ web: true, createdAt }).getTime() - Date.now()) / DAY)).toBe(3);
+    expect(Math.round((sessionExpiry({ web: false, createdAt }).getTime() - Date.now()) / DAY)).toBe(60);
+    await endAppSession(phone.token);
+    await endAppSession(web.token);
+  });
+
   it("swaps a code for a session once, and only for the app that started the sign-in", async () => {
     const { code, verifier } = await signIn();
     await expectCode(exchangeAppCode({ code, verifier: newToken() }, "t"), "VALIDATION");

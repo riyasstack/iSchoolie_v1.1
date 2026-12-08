@@ -7,8 +7,10 @@
  *  3. The site redirects to the app with a one-time code (5 minutes, bound to the challenge).
  *  4. The app swaps code + verifier for a session token, sent as `Authorization: Bearer …`.
  *
- * Only hashes are stored. A session ends on sign-out, after 60 unused days, when the profile is
- * suspended, or soon after its WorkOS session is revoked (password reset, log out).
+ * Only hashes are stored. A session ends on sign-out, when the profile is suspended, soon after
+ * its WorkOS session is revoked (password reset, log out), or when unused for too long: 60 days
+ * on a phone (token in the system keychain), 7 days in a browser (token in local storage, which
+ * page scripts can read), where it also ends 30 days after sign-in whatever happens.
  */
 import { prisma } from "../database/db";
 import type { RequestContext } from "./context";
@@ -19,7 +21,19 @@ import { workosSessionRevoked } from "./workos";
 import { hashToken, newToken } from "@/lib/session-token";
 
 const CODE_TTL_MS = 5 * 60_000;
-const IDLE_MS = 60 * 86400_000;
+const DAY_MS = 86400_000;
+const IDLE_MS = 60 * DAY_MS;
+const WEB_IDLE_MS = 7 * DAY_MS;
+const WEB_MAX_MS = 30 * DAY_MS;
+
+/** When a session ends if it stays unused from `now` on. */
+export function sessionExpiry(s: { web: boolean; createdAt: Date }, now = Date.now()): Date {
+  if (!s.web) return new Date(now + IDLE_MS);
+  return new Date(Math.min(now + WEB_IDLE_MS, s.createdAt.getTime() + WEB_MAX_MS));
+}
+
+/** A browser sign-in (the Expo web app) rather than the phone app. */
+export const isWebRedirect = (uri: string) => /^https?:\/\//.test(uri);
 /** How often an active session is checked against WorkOS (and its last use recorded). */
 const CHECK_MS = 15 * 60_000;
 
@@ -42,7 +56,7 @@ export function bearerToken(headers: Headers): string | null {
   return /^Bearer ([A-Za-z0-9_.-]{20,200})$/.exec(headers.get("authorization") ?? "")?.[1] ?? null;
 }
 
-export async function createAppCode(ctx: RequestContext, challenge: string, workosSessionId: string | null): Promise<string> {
+export async function createAppCode(ctx: RequestContext, challenge: string, workosSessionId: string | null, redirect = "ischoolie://auth"): Promise<string> {
   if (ctx.mode !== "live" || ctx.viewer !== "member" || !ctx.auth) throw forbidden("Log in first.");
   if (!isPkceChallenge(challenge)) throw invalid("The app sent an invalid request. Try again from the app.");
   await rateLimit(`app-code:${ctx.actor.id}`, 20, 3600);
@@ -51,7 +65,7 @@ export async function createAppCode(ctx: RequestContext, challenge: string, work
   await prisma.appSession.create({
     data: {
       workspaceId: ctx.workspace.id, userId: ctx.actor.id, subject: ctx.auth.subject, workosSessionId,
-      codeHash: await hashToken(code), challenge, expiresAt: new Date(now + CODE_TTL_MS),
+      codeHash: await hashToken(code), challenge, expiresAt: new Date(now + CODE_TTL_MS), web: isWebRedirect(redirect),
     },
   });
   return code;
@@ -60,12 +74,15 @@ export async function createAppCode(ctx: RequestContext, challenge: string, work
 export async function exchangeAppCode(input: { code: string; verifier: string }, client: string) {
   await rateLimit(`app-token:${client}`, 30, 600);
   const token = newToken();
-  const expiresAt = new Date(Date.now() + IDLE_MS);
+  const codeHash = await hashToken(input.code);
+  const s = await prisma.appSession.findUnique({ where: { codeHash }, select: { id: true, web: true, createdAt: true } });
   // One statement: a code works once, before it expires, for the app that started the sign-in.
-  const r = await prisma.appSession.updateMany({
-    where: { codeHash: await hashToken(input.code), challenge: await hashToken(input.verifier), expiresAt: { gt: new Date() } },
-    data: { codeHash: null, challenge: null, tokenHash: await hashToken(token), expiresAt },
-  });
+  const r = s
+    ? await prisma.appSession.updateMany({
+        where: { id: s.id, codeHash, challenge: await hashToken(input.verifier), expiresAt: { gt: new Date() } },
+        data: { codeHash: null, challenge: null, tokenHash: await hashToken(token), expiresAt: sessionExpiry(s) },
+      })
+    : { count: 0 };
   if (r.count !== 1) throw invalid("That sign-in expired. Try again.");
   return { token };
 }
@@ -80,7 +97,7 @@ export async function contextFromAppToken(token: string): Promise<RequestContext
       await prisma.appSession.deleteMany({ where: { id: s.id } });
       throw ended;
     }
-    await prisma.appSession.updateMany({ where: { id: s.id }, data: { lastCheckedAt: new Date(), expiresAt: new Date(Date.now() + IDLE_MS) } });
+    await prisma.appSession.updateMany({ where: { id: s.id }, data: { lastCheckedAt: new Date(), expiresAt: sessionExpiry(s) } });
   }
   return {
     mode: "live",

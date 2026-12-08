@@ -1,0 +1,90 @@
+# Checks every push and pull request: the website and server (web/) and the Expo app (mobile/).
+# A red check means something broke; turn on branch protection in GitHub (Settings → Branches)
+# to require it before merging into main.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # A throwaway database for the integration tests (never a real one).
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ischoolie
+          POSTGRES_PASSWORD: ischoolie
+          POSTGRES_DB: ischoolie_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ischoolie"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # tests/setup.ts switches /ischoolie to /ischoolie_test.
+      DATABASE_URL: postgresql://ischoolie:ischoolie@localhost:5432/ischoolie
+      APP_MODE: demo
+      STORAGE_DRIVER: local
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            mobile/package-lock.json
+
+      - name: Test secret (random for each run)
+        run: echo "SESSION_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      # ---- website and server
+      - name: Install (web)
+        working-directory: web
+        run: npm ci
+
+      - name: Lint (web)
+        working-directory: web
+        run: npm run lint
+
+      - name: Typecheck (web)
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Unit and integration tests (web)
+        working-directory: web
+        run: npm test
+
+      # ---- Expo app (uses web/src/shared)
+      - name: Install (mobile)
+        working-directory: mobile
+        run: npm ci
+
+      - name: Typecheck (mobile)
+        working-directory: mobile
+        run: npm run typecheck
+
+      - name: Build the web version (mobile)
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: https://ischooliev21.vercel.app
+        run: npx expo export --platform web --output-dir /tmp/expo-web
+
+      - name: Known vulnerabilities in production packages (high and above)
+        run: |
+          (cd web && npm audit --omit=dev --audit-level=high) || echo "::warning::web has high or critical advisories, see the log above"
+          (cd mobile && npm audit --omit=dev --audit-level=high) || echo "::warning::mobile has high or critical advisories, see the log above"
