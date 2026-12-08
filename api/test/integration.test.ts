@@ -132,10 +132,16 @@ describe.skipIf(!APP_URL || !VALKEY_URL)("health against the real services", () 
     const u = new URL(VALKEY_URL!);
     u.password = "";
     u.username = "";
-    const anon = new Redis(u.toString(), { lazyConnect: true, maxRetriesPerRequest: 0, enableOfflineQueue: false });
+    const anon = new Redis(u.toString(), { lazyConnect: true, maxRetriesPerRequest: 0, enableOfflineQueue: false, retryStrategy: () => null });
+    const reported: string[] = [];
+    anon.on("error", (e: Error) => reported.push(e.message));
     try {
-      await anon.connect();
-      await expect(anon.ping()).rejects.toThrow(/NOAUTH|Authentication required/i);
+      // The client logs in while connecting (HELLO), so the refusal arrives as an error event and
+      // the connection closes; with the older protocol it would come at the first command. Either
+      // way nothing gets through, and the reason is that the password is missing.
+      const outcome = await anon.connect().then(() => anon.ping()).then(() => "got through", (e: Error) => e.message);
+      expect(outcome).not.toBe("got through");
+      expect([outcome, ...reported].join(" ")).toMatch(/NOAUTH|WRONGPASS|Authentication required/i);
     } finally {
       anon.disconnect();
     }
