@@ -1,4 +1,4 @@
-# Checks every push and pull request:
+# Checks every pull request, and every push to main or to a migration phase branch (phase-*):
 #   web          the old Next.js site (web/), unchanged until it retires
 #   workspace    app/, api/ and shared/: typecheck, tests, build, Expo web export
 #   integration  api/ against real PostgreSQL 17 + Valkey started from docker-compose.yml
@@ -13,7 +13,7 @@ name: Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase-*"]
   pull_request:
 
 permissions:
