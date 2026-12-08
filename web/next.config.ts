@@ -36,6 +36,11 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // web/ is its own project with its own npm lockfile. The pnpm workspace beside it (app/, api/,
+  // shared/) keeps a pnpm-lock.yaml at the repo root, which Next would otherwise take as the
+  // project root for bundling and for the files Vercel packages.
+  turbopack: { root: __dirname },
+  outputFileTracingRoot: __dirname,
   // Lets a second dev server (e.g. APP_MODE=live on another port) run beside the default one.
   // Only set when asked for, so the default server's config is unchanged.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
