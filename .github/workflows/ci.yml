@@ -1,6 +1,14 @@
-# Checks every push and pull request: the website and server (web/) and the Expo app (mobile/).
+# Checks every push and pull request:
+#   web          the old Next.js site (web/), unchanged until it retires
+#   workspace    app/, api/ and shared/: typecheck, tests, build, Expo web export
+#   integration  api/ against real PostgreSQL 17 + Valkey started from docker-compose.yml
+#   security     gitleaks (secrets in history), OSV-Scanner (known vulnerable packages),
+#                Semgrep CE (code patterns), Trivy (vulnerabilities, secrets, misconfiguration)
 # A red check means something broke; turn on branch protection in GitHub (Settings → Branches)
-# to require it before merging into main.
+# to require these before merging into main.
+#
+# Every action is pinned to a commit and every image to a digest, so a moved tag can't change
+# what runs here. Dependabot proposes updates (.github/dependabot.yml).
 name: Checks
 
 on:
@@ -16,13 +24,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  web:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
-      # A throwaway database for the integration tests (never a real one).
+      # A throwaway database for the integration tests (never a real one). The same image
+      # "postgres:17" pointed to on 8 Dec 2026, now pinned.
       postgres:
-        image: postgres:17
+        image: postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: ischoolie
           POSTGRES_PASSWORD: ischoolie
@@ -38,53 +47,149 @@ jobs:
       DATABASE_URL: postgresql://ischoolie:ischoolie@localhost:5432/ischoolie
       APP_MODE: demo
       STORAGE_DRIVER: local
+    defaults:
+      run:
+        working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            mobile/package-lock.json
+          cache-dependency-path: web/package-lock.json
 
       - name: Test secret (random for each run)
         run: echo "SESSION_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
-      # ---- website and server
-      - name: Install (web)
-        working-directory: web
-        run: npm ci
-
-      - name: Lint (web)
-        working-directory: web
-        run: npm run lint
-
-      - name: Typecheck (web)
-        working-directory: web
-        run: npm run typecheck
-
-      - name: Unit and integration tests (web)
-        working-directory: web
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit and integration tests
         run: npm test
 
-      # ---- Expo app (uses web/src/shared)
-      - name: Install (mobile)
-        working-directory: mobile
-        run: npm ci
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Typecheck (mobile)
-        working-directory: mobile
-        run: npm run typecheck
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (version from package.json)
 
-      - name: Build the web version (mobile)
-        working-directory: mobile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # --frozen-lockfile: install exactly what pnpm-lock.yaml says, or fail.
+      - run: pnpm install --frozen-lockfile
+
+      - name: shared/ is still identical to web/src/shared
+        run: pnpm check:shared
+
+      - name: Typecheck, test and build (app, api, shared)
+        run: pnpm turbo run typecheck test build
+
+      - name: Build the web version of the app
+        working-directory: app
         env:
           EXPO_PUBLIC_API_URL: https://ischooliev21.vercel.app
-        run: npx expo export --platform web --output-dir /tmp/expo-web
+          EXPO_NO_TELEMETRY: "1"
+        run: pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/expo-web"
 
-      - name: Known vulnerabilities in production packages (high and above)
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Random passwords (.env), exactly as a developer gets them
         run: |
-          (cd web && npm audit --omit=dev --audit-level=high) || echo "::warning::web has high or critical advisories, see the log above"
-          (cd mobile && npm audit --omit=dev --audit-level=high) || echo "::warning::mobile has high or critical advisories, see the log above"
+          node scripts/setup-local.mjs
+          set -a; . ./.env; set +a
+          for v in "$POSTGRES_PASSWORD" "$OWNER_DB_PASSWORD" "$APP_DB_PASSWORD" "$VALKEY_PASSWORD"; do echo "::add-mask::$v"; done
+
+      - name: Start PostgreSQL 17 and Valkey (docker-compose.yml)
+        run: docker compose up -d --wait
+
+      - name: Roles, privileges and Valkey (api/test/integration.test.ts)
+        run: |
+          set -a; . ./.env; set +a
+          export TEST_DATABASE_URL="$DATABASE_URL" TEST_OWNER_DATABASE_URL="$MIGRATION_DATABASE_URL" TEST_VALKEY_URL="$VALKEY_URL"
+          pnpm --filter @ischoolie/shared build
+          pnpm --filter @ischoolie/api exec vitest run test/integration.test.ts
+
+      - name: The API starts and reports healthy
+        run: |
+          pnpm --filter @ischoolie/api build
+          node --env-file=.env api/dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/v1/health; then echo; exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/api.log"
+          exit 1
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gitleaks reads the whole history: a secret removed later is still leaked.
+          fetch-depth: 0
+
+      - name: gitleaks (secrets anywhere in the git history)
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" -w /repo
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner --exit-code 1
+
+      - name: OSV-Scanner (known vulnerabilities in app/, api/, shared/ packages)
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=pnpm-lock.yaml
+
+      - name: OSV-Scanner (web/, report only until it retires)
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=web/package-lock.json
+
+      - name: Semgrep CE (app/, api/, shared/, scripts/, docker/)
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src
+          semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+          semgrep scan --config p/default --config p/typescript --config p/nodejs --config p/secrets
+          --metrics=off --error --disable-version-check
+          --exclude node_modules --exclude dist
+          app api shared scripts docker
+
+      - name: Trivy (vulnerabilities, secrets and misconfiguration; web/ excluded)
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src
+          aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+          fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1
+          --skip-dirs web --skip-dirs node_modules --no-progress .

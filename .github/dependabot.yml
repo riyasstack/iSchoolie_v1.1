@@ -1,0 +1,49 @@
+# Dependabot proposes dependency updates as pull requests, once a week. CI must pass before any is
+# merged. "cooldown" waits 7 days after a release, like pnpm's minimumReleaseAge.
+version: 2
+updates:
+  # app/, api/, shared/ (pnpm workspace)
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    groups:
+      expo:
+        patterns: ["expo", "expo-*", "@expo/*", "react", "react-dom", "react-native", "react-native-*", "@types/react"]
+      nestjs:
+        patterns: ["@nestjs/*", "reflect-metadata", "rxjs"]
+      tooling:
+        dependency-type: development
+    ignore:
+      # Expo SDK and React Native upgrades are planned work (native builds, store releases).
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # web/ (old site): security fixes only, until it retires.
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
