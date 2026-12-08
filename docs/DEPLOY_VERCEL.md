@@ -14,11 +14,8 @@ Production URL: **https://ischooliev21.vercel.app** (deployment-specific URLs su
 
 - **Root Directory: `web`** (Settings → Build and Deployment). Without it, every deployment stops
   on purpose and the previous version stays live.
-- **Include files outside the root directory in the Build Step: on** (Vercel default, same page).
-  The build also turns the Expo app (`mobile/`) into a web page served at **`/app`**.
 - Framework preset: Next.js (also set by `web/vercel.json`)
-- Build command: `npm run vercel-build` (set by `web/vercel.json`). It first builds the Expo app
-  for the browser into `web/public/app` (`web/scripts/build-app.mjs`). Production builds finish by
+- Build command: `npm run vercel-build` (set by `web/vercel.json`). Production builds finish by
   applying pending database migrations; if that fails, the new version isn't published.
 - Install command / output directory: defaults
 - Function region: the same region as the database (e.g. `hnd1` for Tokyo).
@@ -50,6 +47,7 @@ DB_POOL_MAX=5
 REALTIME=off
 INLINE_JOBS=true
 FORCE_SECURE_COOKIES=true
+APP_WEB_ORIGINS=https://ischoolie.expo.app   # the Expo web app (EAS Hosting); comma-separated
 ```
 
 Secrets (type *Secret*, added by the project owner — never committed or pasted into chat):

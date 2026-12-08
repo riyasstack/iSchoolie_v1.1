@@ -21,5 +21,3 @@ potgresql connection.txt
 .env.cutover
 .env*.local
 
-# Expo app browser build (made by web/scripts/build-app.mjs)
-web/public/app/

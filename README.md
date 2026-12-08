@@ -5,7 +5,7 @@ Two projects live here, side by side:
 | Folder | What it is |
 |---|---|
 | **`web/`** | The website, and the server that stores everything |
-| **`mobile/`** | The phone app (Expo). It gets its data from the website, and also runs in the browser at `/app` on the website |
+| **`mobile/`** | The phone app (Expo). It gets its data from the website, and also runs as a web app at https://ischoolie.expo.app |
 | `docs/` | Guides and screenshots |
 
 ## I want to change…

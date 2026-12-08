@@ -53,6 +53,12 @@ describe("mobile app sign-in", () => {
     for (const bad of ["https://evil.example/auth", "ischoolie://auth.evil", "ischoolie://auth?x", "exp://a/b", "javascript:alert(1)"]) expect(allowedAppRedirect(bad), bad).toBe(false);
     vi.stubEnv("NODE_ENV", "production");
     expect(allowedAppRedirect("exp://192.168.1.2:8081/--/auth")).toBe(false);
+    // The Expo web app: only the /auth page of a listed address.
+    vi.stubEnv("APP_WEB_ORIGINS", "https://ischoolie.expo.app");
+    expect(allowedAppRedirect("https://ischoolie.expo.app/auth")).toBe(true);
+    for (const bad of ["https://ischoolie.expo.app/", "https://ischoolie.expo.app/auth?x=1", "https://ischoolie.expo.app/auth/x", "https://evil.expo.app/auth", "http://ischoolie.expo.app/auth", "http://localhost:8081/auth"]) {
+      expect(allowedAppRedirect(bad), bad).toBe(false);
+    }
     vi.unstubAllEnvs();
   });
 

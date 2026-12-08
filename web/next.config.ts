@@ -35,19 +35,6 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
-  // The Expo app's browser build lives in public/app (scripts/build-app.mjs). Its own files are
-  // served as they are; every other /app address is one of its screens, so it gets index.html.
-  // (afterFiles: runs after public files, before dynamic routes such as /[handle].)
-  async rewrites() {
-    return {
-      beforeFiles: [],
-      afterFiles: [
-        { source: "/app", destination: "/app/index.html" },
-        { source: "/app/:path*", destination: "/app/index.html" },
-      ],
-      fallback: [],
-    };
-  },
   async redirects() {
     return [{ source: "/feed", destination: "/home", permanent: false }, { source: "/hashtag/:tag", destination: "/search?q=%23:tag", permanent: false }];
   },

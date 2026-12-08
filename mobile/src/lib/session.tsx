@@ -20,21 +20,64 @@ const KEY = "session";
 
 const random = (bytes: number) => Array.from(Crypto.getRandomBytes(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
+/** Where the session token is kept: the system keychain on phones, local storage in browsers. */
+function browserStorage(kind: "localStorage" | "sessionStorage"): Storage | null {
+  try {
+    return window[kind];
+  } catch {
+    return null;
+  }
+}
+const tokenStore = {
+  get: async () => (isWeb ? (browserStorage("localStorage")?.getItem(KEY) ?? null) : SecureStore.getItemAsync(KEY)),
+  set: async (t: string) => (isWeb ? browserStorage("localStorage")?.setItem(KEY, t) : SecureStore.setItemAsync(KEY, t)),
+  remove: async () => (isWeb ? browserStorage("localStorage")?.removeItem(KEY) : SecureStore.deleteItemAsync(KEY)),
+};
+
+/** A PKCE pair: the verifier stays in the app, so a stolen code is useless. */
+async function pkce() {
+  const verifier = random(32);
+  const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 });
+  return { verifier, state: random(16), challenge: digest.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+}
+const authUrl = (challenge: string, state: string, redirect: string) => `${API_URL}/auth/app?${new URLSearchParams({ challenge, state, redirect })}`;
+const exchange = async (code: string, verifier: string) => (await api<{ token: string }>("POST", "/app/token", { code, verifier })).token;
+const unfinished = () => new ApiError("AUTH", "Sign-in didn’t finish. Try again.");
+
 /**
- * Signs in on the website, in the phone's own browser, and brings back a one-time code. The
- * verifier stays in the app, so a stolen code is useless (PKCE). Null = the person closed it.
+ * Phones: signs in on the website, in the phone's own browser, and brings back a one-time code.
+ * Null = the person closed it.
  */
 async function signInWithBrowser(): Promise<string | null> {
-  const verifier = random(32);
-  const state = random(16);
-  const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 });
-  const challenge = digest.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const { verifier, state, challenge } = await pkce();
   const redirect = Linking.createURL("auth");
-  const result = await WebBrowser.openAuthSessionAsync(`${API_URL}/auth/app?${new URLSearchParams({ challenge, state, redirect })}`, redirect);
+  const result = await WebBrowser.openAuthSessionAsync(authUrl(challenge, state, redirect), redirect);
   if (result.type !== "success") return null;
   const params = Linking.parse(result.url).queryParams ?? {};
-  if (params.state !== state || typeof params.code !== "string") throw new ApiError("AUTH", "Sign-in didn’t finish. Try again.");
-  return (await api<{ token: string }>("POST", "/app/token", { code: params.code, verifier })).token;
+  if (params.state !== state || typeof params.code !== "string") throw unfinished();
+  return exchange(params.code, verifier);
+}
+
+/** Browsers: the whole page goes to the website to sign in, which sends it back to /auth. */
+const PENDING = "signin";
+async function startWebSignIn() {
+  const { verifier, state, challenge } = await pkce();
+  browserStorage("sessionStorage")?.setItem(PENDING, JSON.stringify({ verifier, state }));
+  window.location.assign(authUrl(challenge, state, `${window.location.origin}/auth`));
+}
+/** The address the page opened at, read before the router changes it (it leaves /auth at once). */
+let returned: URL | null = isWeb && typeof window !== "undefined" && window.location.pathname === "/auth" ? new URL(window.location.href) : null;
+/** Back from the website with ?code=…&state=…: swap the code for a token. Runs once. */
+async function finishWebSignIn(): Promise<string | null> {
+  const url = returned;
+  returned = null;
+  if (!url) return null;
+  const store = browserStorage("sessionStorage");
+  const pending = JSON.parse(store?.getItem(PENDING) ?? "null") as { verifier: string; state: string } | null;
+  store?.removeItem(PENDING);
+  const code = url.searchParams.get("code");
+  if (!pending || !code || url.searchParams.get("state") !== pending.state) throw unfinished();
+  return exchange(code, pending.verifier);
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -44,7 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Removes everything personal from this device. */
   const forget = useCallback(async () => {
     setToken(null);
-    if (!isWeb) await SecureStore.deleteItemAsync(KEY);
+    await tokenStore.remove();
     qc.clear();
     await Promise.all([Image.clearMemoryCache(), Image.clearDiskCache()]).catch(() => {});
     setState({ status: "out" });
@@ -52,8 +95,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     try {
-      const saved = isWeb ? null : await SecureStore.getItemAsync(KEY);
-      if (!isWeb && !saved) return setState({ status: "out" });
+      const fresh = isWeb ? await finishWebSignIn() : null;
+      if (fresh) await tokenStore.set(fresh);
+      const saved = fresh ?? (await tokenStore.get());
+      if (!saved) return setState({ status: "out" });
       setToken(saved);
       const s = await get<SessionDTO>("/session");
       setState(s.viewer === "member" ? { status: "in", me: s.actor } : { status: "out" });
@@ -75,23 +120,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       retry: load,
       signIn: async () => {
         const { mode } = await get<{ mode: "demo" | "live" }>("/health");
-        if (isWeb) {
-          if (mode === "live") return window.location.assign("/signin?next=/app");
-          await api("POST", "/session/start");
-        } else {
-          const token = mode === "live" ? await signInWithBrowser() : (await api<{ token: string }>("POST", "/app/demo")).token;
-          if (!token) return;
-          await SecureStore.setItemAsync(KEY, token);
-        }
+        if (mode === "live" && isWeb) return startWebSignIn();
+        const token = mode === "live" ? await signInWithBrowser() : (await api<{ token: string }>("POST", "/app/demo")).token;
+        if (!token) return;
+        await tokenStore.set(token);
         await load();
       },
       signOut: async () => {
-        if (isWeb) {
-          const to = await fetch("/auth/signout", { method: "POST" }).then((r) => r.json(), () => null).catch(() => null);
-          if (to?.data?.redirect) return window.location.assign(to.data.redirect);
-        }
         // Best effort: this device forgets the session even when the server can't be reached.
-        else await api("DELETE", "/app/session").catch(() => {});
+        await api("DELETE", "/app/session").catch(() => {});
         await forget();
       },
     }),

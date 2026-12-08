@@ -1,4 +1,5 @@
 import { after, type NextRequest } from "next/server";
+import { preflight, withCors } from "@/server/api/cors";
 import { createDispatcher } from "@/server/api/http";
 import { routes } from "@/server/api/routes";
 import { runDueJobs, shouldRunInlineJobs } from "@/server/jobs";
@@ -20,7 +21,8 @@ const handle = async (req: NextRequest, { params }: Ctx) => {
       ),
     );
   }
-  return res;
+  // The Expo web app runs on its own address and needs CORS headers (server/api/cors.ts).
+  return withCors(req, res);
 };
 
-export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };
+export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE, preflight as OPTIONS };

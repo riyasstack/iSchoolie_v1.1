@@ -110,6 +110,6 @@ async function liveProxy(req: NextRequest): Promise<NextResponse> {
 
 export const config = {
   // Pages and API routes (live sessions are verified and refreshed here); skip Next internals,
-  // static assets, the offline page and the Expo app's built files (its pages still pass here).
-  matcher: ["/((?!_next/|brand/|favicon|icon|apple-icon|manifest|robots|offline|app/_expo/|app/assets/).*)"],
+  // static assets and the offline page.
+  matcher: ["/((?!_next/|brand/|favicon|icon|apple-icon|manifest|robots|offline).*)"],
 };

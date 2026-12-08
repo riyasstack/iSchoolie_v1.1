@@ -1,7 +1,8 @@
 /**
- * Client for the website's JSON API.
- *  - Phones send a bearer token (kept in the system keychain) to EXPO_PUBLIC_API_URL.
- *  - Browsers use the site's own secure cookie, on the same origin.
+ * Client for the website's JSON API, at EXPO_PUBLIC_API_URL.
+ * Phones and browsers both send a bearer token (phones keep it in the system keychain, browsers
+ * in local storage). The web version is hosted on its own address (EAS Hosting), so the website
+ * allows it by CORS (web/src/server/api/cors.ts) and no cookies are sent.
  */
 import Constants from "expo-constants";
 import { Platform } from "react-native";
@@ -10,10 +11,9 @@ import type { ApiErrorBody } from "@shared/types";
 export const isWeb = Platform.OS === "web";
 
 function baseUrl(): string {
-  if (isWeb) return "";
   if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, "");
   // Development: the website runs on the same computer as Expo.
-  const host = Constants.expoConfig?.hostUri?.split(":")[0];
+  const host = isWeb ? (typeof window === "undefined" ? undefined : window.location.hostname) : Constants.expoConfig?.hostUri?.split(":")[0];
   return `http://${host ?? "localhost"}:3000`;
 }
 export const API_URL = baseUrl();
@@ -49,7 +49,7 @@ export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
     res = await fetch(`${API_URL}/api${path}`, {
       method,
       signal,
-      credentials: isWeb ? "same-origin" : "omit",
+      credentials: "omit",
       headers: { ...auth(), ...(method === "GET" ? {} : { "x-ischoolie-csrf": "1" }), ...(body === undefined ? {} : { "content-type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

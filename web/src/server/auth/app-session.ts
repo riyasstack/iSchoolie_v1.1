@@ -14,6 +14,7 @@ import { prisma } from "../database/db";
 import type { RequestContext } from "./context";
 import { AppError, forbidden, invalid } from "../api/errors";
 import { rateLimit } from "../api/ratelimit";
+import { isAppWebOrigin } from "../api/cors";
 import { workosSessionRevoked } from "./workos";
 import { hashToken, newToken } from "@/lib/session-token";
 
@@ -22,9 +23,16 @@ const IDLE_MS = 60 * 86400_000;
 /** How often an active session is checked against WorkOS (and its last use recorded). */
 const CHECK_MS = 15 * 60_000;
 
-/** Where a code may be sent. Development also allows Expo Go. */
+/**
+ * Where a code may be sent: the phone app, or the /auth page of the Expo web app on an address
+ * listed in APP_WEB_ORIGINS. Development also allows Expo Go.
+ */
 export function allowedAppRedirect(uri: string): boolean {
   if (uri === "ischoolie://auth") return true;
+  if (URL.canParse(uri)) {
+    const u = new URL(uri);
+    if (isAppWebOrigin(u.origin) && uri === `${u.origin}/auth`) return true;
+  }
   return process.env.NODE_ENV !== "production" && /^exp:\/\/[\w.:-]+\/--\/auth$/.test(uri);
 }
 export const isPkceChallenge = (s: string) => /^[A-Za-z0-9_-]{43}$/.test(s);

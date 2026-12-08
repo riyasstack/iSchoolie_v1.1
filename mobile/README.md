@@ -9,6 +9,16 @@ The Expo app for Android, iPhone and web. It uses the website's API and shares i
 
 `npm --prefix mobile run web` opens it in a browser instead.
 
+## The web version (EAS Hosting)
+
+The web version is live at **https://ischoolie.expo.app**. It is a separate site from the website and gets its data from it, like the phone app: it signs in through the website and keeps a session token in the browser.
+
+To publish a new version: `npm --prefix mobile run deploy:web` (needs `npx eas-cli login` once). It uses `EXPO_PUBLIC_API_URL` from `mobile/.env.production`.
+
+The website only answers addresses listed in its `APP_WEB_ORIGINS` setting (Vercel environment variables), so a new web address must be added there first.
+
+On this computer, Windows redirects EAS CLI's settings folder to another drive and the CLI fails with `EXDEV`. Run it with `APPDATA` pointed at a folder on D: (PowerShell: `$env:APPDATA = 'D:	mpeas-appdata'`).
+
 ## Real accounts
 
 People sign in on the website, which hands the app a one-time code (`web/src/server/auth/app-session.ts`). No WorkOS keys or settings are needed in the app. This needs an installed build, not Expo Go, and the live site's address:
