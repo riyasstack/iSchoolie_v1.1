@@ -1,0 +1,83 @@
+# Render Blueprint: the iSchoolie server (web/ — API, sign-in, database) and its daily job.
+# Set up once: Render dashboard → New → Blueprint → this repository. Guide: docs/DEPLOY_RENDER.md
+# Every push to main then deploys automatically.
+#
+# Values marked `sync: false` are secrets or addresses: Render asks for them when the Blueprint is
+# created. They are never stored in this repository.
+services:
+  - type: web
+    name: ischoolie-server
+    runtime: node
+    # Keep the server close to the database: use the Render region nearest to the Neon project's
+    # region (Neon console → project settings). Singapore is nearest to Tokyo.
+    region: singapore
+    plan: starter
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    # Pending database migrations are applied before each new version goes live. If they fail,
+    # the deploy stops and the current version keeps running.
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: npx next start --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: APP_MODE
+        value: live
+      - key: STORAGE_DRIVER
+        value: db
+      - key: DB_PIN_TIMEZONE
+        value: "false"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: REALTIME
+        value: "off"
+      - key: INLINE_JOBS
+        value: "true"
+      - key: FORCE_SECURE_COOKIES
+        value: "true"
+      # The Expo web app (EAS Hosting) may call the API.
+      - key: APP_WEB_ORIGINS
+        value: https://ischoolie.expo.app
+      # Neon: pooled connection string (…-pooler…, ?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      # Neon: direct connection string, used only for migrations.
+      - key: DIRECT_URL
+        sync: false
+      - key: WORKOS_CLIENT_ID
+        sync: false
+      - key: WORKOS_API_KEY
+        sync: false
+      # https://<this service's address>/auth/callback (also registered in the WorkOS dashboard).
+      - key: NEXT_PUBLIC_WORKOS_REDIRECT_URI
+        sync: false
+      # Encrypts the website's sign-in cookie. Generated once by Render.
+      - key: WORKOS_COOKIE_PASSWORD
+        generateValue: true
+      # Shared with the daily job below. Generated once by Render.
+      - key: CRON_SECRET
+        generateValue: true
+      # Optional, added later in the dashboard: ABLY_API_KEY (live chat updates through Ably).
+
+  # Daily at 04:00 UTC: scheduled posts, link previews and clean-up (web/src/app/api/cron/jobs).
+  - type: cron
+    name: ischoolie-daily-jobs
+    runtime: node
+    region: singapore
+    plan: starter
+    schedule: "0 4 * * *"
+    buildCommand: "true"
+    startCommand: 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "http://$SERVER_HOSTPORT/api/cron/jobs"'
+    envVars:
+      - key: CRON_SECRET
+        fromService:
+          type: web
+          name: ischoolie-server
+          envVarKey: CRON_SECRET
+      - key: SERVER_HOSTPORT
+        fromService:
+          type: web
+          name: ischoolie-server
+          property: hostport

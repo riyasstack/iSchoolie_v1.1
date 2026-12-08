@@ -79,4 +79,4 @@ Scan the code with the Expo Go app.
 
 ## More
 
-[Website details](web/README.md) · [Phone app details](mobile/README.md) · [How it works inside](docs/ARCHITECTURE.md) · [Publishing the website](docs/DEPLOY_VERCEL.md)
+[Website details](web/README.md) · [Phone app details](mobile/README.md) · [How it works inside](docs/ARCHITECTURE.md) · [Publishing the server](docs/DEPLOY_RENDER.md)
