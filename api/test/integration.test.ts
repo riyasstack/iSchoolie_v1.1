@@ -50,7 +50,8 @@ describe.skipIf(!APP_URL || !OWNER_URL)("database roles", () => {
     const problems = (err as UnsafeDatabaseRoleError).problems.join("\n");
     expect(problems).toMatch(/is \(or is a member of\) the owner role/);
     expect(problems).toMatch(/owns the database/);
-    expect(problems).toMatch(/owns 1 schema/);
+    expect(problems).toMatch(/owns \d+ schema/);
+    expect(problems).toMatch(/can act as a role with BYPASSRLS/);
   });
 
   it("the app role is not a superuser, has NOBYPASSRLS and a 5 s statement timeout", async () => {

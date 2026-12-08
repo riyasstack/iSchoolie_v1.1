@@ -39,6 +39,7 @@ interface RoleFacts {
   rolcreaterole: boolean;
   rolcreatedb: boolean;
   member_of_owner: boolean;
+  member_of_bypassrls: boolean;
   owns_database: boolean;
   owned_schemas: string;
   owned_relations: string;
@@ -47,14 +48,16 @@ interface RoleFacts {
 
 /**
  * Refuses to run as a role that could get around the database's own protections: a superuser,
- * a role with BYPASSRLS, the owner role (or a member of it), or a role that owns the database,
- * a schema or any table. Also requires a statement timeout on the role.
+ * a role with BYPASSRLS (or able to become one), the owner role (or a member of it), or a role
+ * that owns the database, a schema or any table. Also requires a statement timeout on the role.
  */
 export async function assertRestrictedRole(pool: Pool, ownerRole: string): Promise<void> {
   const { rows } = await pool.query<RoleFacts>(
     `SELECT r.rolname AS role, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
             CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)
                  THEN pg_has_role(current_user, $1::name, 'MEMBER') ELSE false END AS member_of_owner,
+            EXISTS (SELECT 1 FROM pg_roles b WHERE b.rolbypassrls AND b.oid <> r.oid
+                      AND pg_has_role(current_user, b.oid, 'MEMBER')) AS member_of_bypassrls,
             (SELECT datdba = r.oid FROM pg_database WHERE datname = current_database()) AS owns_database,
             (SELECT count(*) FROM pg_namespace n
               WHERE n.nspowner = r.oid AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema')::text AS owned_schemas,
@@ -72,6 +75,7 @@ export async function assertRestrictedRole(pool: Pool, ownerRole: string): Promi
   if (f.rolcreaterole) problems.push(`${f.role} can create roles`);
   if (f.rolcreatedb) problems.push(`${f.role} can create databases`);
   if (f.role === ownerRole || f.member_of_owner) problems.push(`${f.role} is (or is a member of) the owner role ${ownerRole}`);
+  if (f.member_of_bypassrls) problems.push(`${f.role} can act as a role with BYPASSRLS`);
   if (f.owns_database) problems.push(`${f.role} owns the database`);
   if (f.owned_schemas !== "0") problems.push(`${f.role} owns ${f.owned_schemas} schema(s)`);
   if (f.owned_relations !== "0") problems.push(`${f.role} owns ${f.owned_relations} table(s) or other relations`);
