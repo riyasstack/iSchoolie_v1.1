@@ -6,7 +6,8 @@
 #
 # Both listen on 127.0.0.1 only, so nothing else on your network can reach them. Passwords come
 # from .env, which is never committed. The roles are created on first start from
-# docker/postgres/roles.sql; changing a password later means creating the volume again.
+# docker/postgres/roles.sql and database.sql; changing a password later means creating the
+# volume again. Tables come from the API's migrations: pnpm --filter @ischoolie/api db:migrate
 # Production uses its own compose file (Phase 9) with no published ports at all.
 
 name: ischoolie
@@ -32,6 +33,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
       - ./docker/postgres/roles.sql:/opt/ischoolie/roles.sql:ro
+      - ./docker/postgres/database.sql:/opt/ischoolie/database.sql:ro
     security_opt:
       - no-new-privileges:true
     healthcheck:
