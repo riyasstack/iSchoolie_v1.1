@@ -25,3 +25,6 @@ potgresql connection.txt
 # pnpm workspace (app/, api/, shared/)
 dist/
 .turbo/
+
+# drizzle-kit drift check (api/scripts/check-schema-drift.ts)
+.drizzle-drift/

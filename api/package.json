@@ -9,12 +9,16 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "start": "node --env-file-if-exists=../.env dist/main.js",
-    "dev": "tsx watch --env-file-if-exists=../.env src/main.ts"
+    "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
+    "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "tsx scripts/check-schema-drift.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "drizzle-orm": "0.45.4",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
     "ioredis": "^6.1.0",
@@ -29,6 +33,7 @@
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "drizzle-kit": "0.31.11",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "6.0.3",

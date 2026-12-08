@@ -16,7 +16,7 @@ gap. Section 6 is the risks per phase. Section 7 lists what I need from you.
 
 | Item | Brief says | Code says | Note |
 |---|---|---|---|
-| Database tables | 72 | **72** models in `web/prisma/schema.prisma`, 12 migrations | Matches |
+| Database tables | 72 | **72** models in `web/prisma/schema.prisma`, 11 migrations | Matches (corrected in Phase 2: an earlier count of 12 included `migration_lock.toml`) |
 | Website pages | 88 | **88** `page.tsx` files (5 of them are pop-up versions of another page) | Matches |
 | Expo screens | 7 | **7** (`(tabs)/index`, `(tabs)/me`, `sign-in`, `auth`, `compose`, `post/[id]`, `user/[handle]`) | Matches |
 | API routes | 161 | **218**: 143 in `web/src/server/api/routes.ts`, 70 in `web/src/server/institutions/routes.ts`, 5 Next.js route handlers outside the API | **Doesn't match.** See 7.1 |
@@ -592,7 +592,7 @@ routes. I plan to port all 218. Is that right?
 ### 7.2 Rule 5 vs today's deploys (needed before Phase 2 merges)
 
 Every push to `main` runs `prisma migrate deploy` on Vercel (`web/scripts/vercel-migrate.sh`).
-While the 12 existing migrations are applied this does nothing, but it is still "running prisma
+While the 11 existing migrations are applied this does nothing, but it is still "running prisma
 migrate". My proposal:
 
 1. Phase branches are not merged into `main` until we agree on this.
