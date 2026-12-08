@@ -5,7 +5,7 @@ const { getDefaultConfig } = require("expo/metro-config");
 const config = getDefaultConfig(__dirname);
 
 // Text rules, formatting and API types are shared with the website.
-config.watchFolders = [path.resolve(__dirname, "../src/lib")];
+config.watchFolders = [path.resolve(__dirname, "../web/src/shared")];
 config.resolver.nodeModulesPaths = [path.resolve(__dirname, "node_modules")];
 
 // In the browser the app talks to its own origin, as the website does, so it can use the site's

@@ -14,7 +14,7 @@
     "android": {
       "package": "com.ischoolie.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/android-icon.png",
         "backgroundColor": "#4409dd"
       }
     },
@@ -47,7 +47,14 @@
       ]
     ],
     "experiments": {
-      "typedRoutes": true
-    }
+      "typedRoutes": true,
+      "baseUrl": "/app"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "92fd734d-7658-4204-8f7c-bc8e4df6c803"
+      }
+    },
+    "owner": "riyasexpo"
   }
 }

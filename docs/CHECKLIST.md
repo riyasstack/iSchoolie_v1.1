@@ -3,9 +3,9 @@
 Legend — **A**: verified by an automated test (named) · **V**: verified visually in the
 browser / screenshots · **I**: implemented, not separately verified · **D**: deferred / not implemented.
 
-Test files: `tests/unit/*` (Vitest), `tests/integration/services.test.ts` and
-`tests/integration/coverage.test.ts` ("coverage"; Vitest against `ischoolie_test`),
-`tests/e2e/*.spec.ts` incl. `ui-flows.spec.ts` ("ui-flows"; Playwright, Chromium). Screenshots: `docs/screenshots/`.
+Test files: `web/tests/unit/*` (Vitest), `web/tests/integration/services.test.ts` and
+`web/tests/integration/coverage.test.ts` ("coverage"; Vitest against `ischoolie_test`),
+`web/tests/e2e/*.spec.ts` incl. `ui-flows.spec.ts` ("ui-flows"; Playwright, Chromium). Screenshots: `docs/screenshots/`.
 
 ## Screens and routes
 

@@ -8,7 +8,7 @@ Playwright 1.65.1). These are the results of runs actually executed during the b
 Sign-in moved to WorkOS AuthKit (replacing the Better Auth version of 30 Nov), parted uploads
 for serverless request limits, and the Supabase → PostgreSQL + WorkOS migration tool. Real
 WorkOS was not used (no keys on this machine): the live and rehearsal servers signed in through
-a local WorkOS stand-in (`scripts/fake-workos.mjs`) via the real `@workos-inc/authkit-nextjs` and
+a local WorkOS stand-in (`web/scripts/fake-workos.mjs`) via the real `@workos-inc/authkit-nextjs` and
 `@workos-inc/node` SDKs. Production was not touched.
 
 | Suite | Result |
@@ -35,7 +35,7 @@ the auth work landed.
 
 | Suite | Result |
 |---|---|
-| `npm test` (unit + integration) | **115 passed / 0 failed** (12 files) — adds `tests/integration/auth-live.test.ts` (23) and `tests/unit/auth-paths.test.ts` (2) |
+| `npm test` (unit + integration) | **115 passed / 0 failed** (12 files) — adds `web/tests/integration/auth-live.test.ts` (23) and `web/tests/unit/auth-paths.test.ts` (2) |
 | `npx playwright test` (all projects) | **39 passed / 0 failed** (5.9 min): 30 demo desktop, 1 mobile, 8 `live-guest` (live server on :3001) |
 | Lint / types | 0 errors / pass |
 | Production build (`APP_MODE=live`, `NEXT_DIST_DIR=.next-build`) | pass; includes `/signin`, `/signup`, `/onboarding`, `/auth/{callback,confirm,forgot,reset,signout}` |
@@ -70,23 +70,23 @@ only when `NEXT_DIST_DIR` is given; both dev servers then ran side by side witho
 
 ## Unit + integration (`npm test`) — 90 passed / 0 failed (10 files)
 
-Added on 26 Nov (second pass): `tests/unit/link-preview.test.ts` (SSRF address policy incl.
-cloud-metadata and IPv4-mapped addresses, metadata parsing), `tests/integration/link-preview.test.ts`
+Added on 26 Nov (second pass): `web/tests/unit/link-preview.test.ts` (SSRF address policy incl.
+cloud-metadata and IPv4-mapped addresses, metadata parsing), `web/tests/integration/link-preview.test.ts`
 (pending preview + job on publish, private targets refused, DNS-rebinding answers refused,
 redirect loops, non-HTML, oversized images, card rendering and image storage),
-`tests/integration/realtime.test.ts` (LISTEN/NOTIFY delivery after commit, ids only, no
-duplicate events) and `tests/integration/storage-contract.test.ts` (same contract for the local
+`web/tests/integration/realtime.test.ts` (LISTEN/NOTIFY delivery after commit, ids only, no
+duplicate events) and `web/tests/integration/storage-contract.test.ts` (same contract for the local
 and S3 adapters; the S3 run uses an in-process S3-compatible server, not real AWS), plus a
 video-poster test in `coverage.test.ts`.
 
-- `tests/unit/text.test.ts` — weighted 280 count (URLs = 23, emoji/CJK = 2), entity
+- `web/tests/unit/text.test.ts` — weighted 280 count (URLs = 23, emoji/CJK = 2), entity
   extraction, `javascript:`/`data:` never linked, reserved handles, muted-word matching, RTL.
-- `tests/unit/policy.test.ts` — protected/blocked/suspended access, all three reply
+- `web/tests/unit/policy.test.ts` — protected/blocked/suspended access, all three reply
   audiences, feed/notification filters, protected reposts.
-- `tests/unit/search-and-time.test.ts` — search operators, advanced-search round trip,
+- `web/tests/unit/search-and-time.test.ts` — search operators, advanced-search round trip,
   DST-correct time-zone conversion for scheduling.
-- `tests/unit/rich-text.test.tsx` — user text never rendered as HTML, safe link attributes, RTL.
-- `tests/integration/services.test.ts` (real PostgreSQL `ischoolie_test`, two seeded workspaces):
+- `web/tests/unit/rich-text.test.tsx` — user text never rendered as HTML, safe link attributes, RTL.
+- `web/tests/integration/services.test.ts` (real PostgreSQL `ischoolie_test`, two seeded workspaces):
   idempotent posting; server-side media ownership; synchronized like/repost/bookmark counts and
   deduplicated notifications; reply-audience enforcement; forged delete/pin refused; hidden
   replies; one vote per actor, closed polls and author votes refused; follow counts; protected
@@ -106,12 +106,12 @@ full emoji picker (search, categories, recents, 2-per-emoji weighting). A real p
 (example.com) was also previewed once end to end through the worker.
 
 
-`tests/integration/coverage.test.ts` (added 26 Nov, 18 tests) covers engagement lists,
+`web/tests/integration/coverage.test.ts` (added 26 Nov, 18 tests) covers engagement lists,
 owner-only post activity, reports, delete tombstones, conversation mute, the profile bell,
 topic follows in Home, suggestions, the new-posts count, unprotect/handle rules, group
 management, direct-conversation removal, reactions, delete-for-me, sharing, uploads
 (re-encoding, content sniffing, scope rules, owner-only access, video byte ranges) and
-bundled GIFs. `tests/e2e/ui-flows.spec.ts` (8 tests) drives the matching screens:
+bundled GIFs. `web/tests/e2e/ui-flows.spec.ts` (8 tests) drives the matching screens:
 engagement pages, hidden replies, activity dialog, delete and report, conversation mute
 and list membership from the post menu, share by message, GIF/poll/schedule pickers,
 reactions/rename/snooze/delete-for-me, topics/connect/new-posts pill, and the
@@ -147,7 +147,7 @@ log file (disabled via `experimental.mcpServer: false`, then confirmed stable un
 conditions that looped); build-output tracing of the whole project from the local storage
 adapter (now excluded).
 
-## Performance (production build, `scripts/measure-performance.ts`)
+## Performance (production build, `web/scripts/measure-performance.ts`)
 
 Local machine, server on localhost (no network throttling, no CPU throttling), headless
 Chromium. "Cold" = first visit, which includes provisioning and seeding a new demo

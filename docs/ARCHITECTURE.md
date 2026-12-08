@@ -3,22 +3,24 @@
 ## Layers
 
 ```
-src/app/                 Route composition only (App Router pages, layouts, intercepting modal routes)
+web/src/app/             Route composition only (App Router pages, layouts, intercepting modal routes)
   (app)/                 Everything behind the session gate + responsive shell
   (app)/@modal/          Intercepted dialogs: compose, photo/video viewer, display, shortcuts
-  api/[...path]/route.ts One route handler → typed router (src/server/http.ts)
-src/features/            Presentation by feature (posts, timeline, compose, profiles, messages, …)
-src/components/          Shared UI primitives (Radix-based dialog/menu/popover) and the shell
-src/lib/                 Code shared by client and server: text rules, schemas, DTO types, formatting
-src/server/
-  context.ts             resolveRequestContext() — the only source of actor/workspace
-  http.ts                Router: request ids, structured logs, CSRF, errors, validation
-  api-routes.ts          Route table → services
-  policy.ts              Pure visibility / interaction rules (unit-tested)
-  services/              Domain services (posts, timelines, users, messages, collections, compose, media, search, account, workspace)
+  api/[...path]/route.ts One route handler → typed router (web/src/server/api/http.ts)
+web/src/features/        Presentation by feature (posts, timeline, compose, profiles, messages, …)
+web/src/components/      Shared UI primitives (Radix-based dialog/menu/popover) and the shell
+web/src/shared/          Used by the website and the mobile app: text rules, DTO types, formatting
+web/src/lib/             Website code shared by client and server: schemas, API client, helpers
+web/src/server/
+  api/                   http.ts: request ids, structured logs, CSRF, errors, validation; routes.ts: route table → services
+  auth/                  Sign-in; context.ts (resolveRequestContext) is the only source of actor/workspace
+  database/              Prisma client and connection strings
+  services/              Domain services (posts, timelines, users, messages, …); policy.ts: pure visibility rules
+  institutions/          Institution workspaces: access, members, classes, students, guardians
   seed/                  Deterministic fixtures + per-workspace seeder
   storage/               Media storage adapter
-scripts/worker.ts        Durable job worker (separate process)
+web/scripts/worker.ts    Durable job worker (separate process)
+mobile/                  The Expo app
 ```
 
 Client data uses **TanStack Query** only. Every `PostDTO` is cached once at
@@ -40,7 +42,7 @@ the page (no viewer-scoped data survives).
 - An expired-but-signed cookie shows a recovery screen; the proxy never re-seeds on
   failed lookups (it verifies the signature only).
 
-## Data model highlights (`prisma/schema.prisma`)
+## Data model highlights (`web/prisma/schema.prisma`)
 
 - Uniqueness prevents duplicates: `Follow`, `Like`, `Repost`, `Bookmark` (composite PKs),
   `PollVote (pollId, userId)`, `Post (authorId, clientKey)` and `Post.publicationKey`,
@@ -51,9 +53,9 @@ the page (no viewer-scoped data survives).
 - Counts (likes, reposts, quotes, replies, followers, …) are **derived from rows at read
   time** — there are no UI-owned counters. At large scale, add transactional counters.
 - All timestamps are UTC `timestamp(3)`. Every DB session is pinned to `timezone=UTC`
-  (`src/server/db.ts`) so `CURRENT_TIMESTAMP` defaults match application time.
+  (`web/src/server/database/db.ts`) so `CURRENT_TIMESTAMP` defaults match application time.
 
-## Visibility policy (`src/server/policy.ts`)
+## Visibility policy (`web/src/server/services/policy.ts`)
 
 | Rule | Where enforced |
 |---|---|
@@ -68,7 +70,7 @@ the page (no viewer-scoped data survives).
 
 - **Latest**: viewer + followed accounts (+ replies among them) and reposts by followed
   accounts, newest first, cursor `(timestamp, key)`, deduplicated by post.
-- **Home**: deterministic ranking, documented in `src/server/services/timelines.ts`
+- **Home**: deterministic ranking, documented in `web/src/server/services/timelines.ts`
   and the Help Center: recency half-life 18 h × engagement boost × source weight
   (followed 1.0, topic 0.55, liked-by-2+-follows 0.45). Engagement is counted as of the
   first page's `asOf`, so paging is stable. Not a recreation of any proprietary algorithm.
@@ -76,7 +78,7 @@ the page (no viewer-scoped data survives).
 
 ## Jobs and scheduling
 
-- `Job` table + `scripts/worker.ts` (run as its own process). Claims due jobs with
+- `Job` table + `web/scripts/worker.ts` (run as its own process). Claims due jobs with
   `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED)`, a 5-minute lease for crashed
   workers, exponential backoff, `maxAttempts`.
 - Scheduled publication: unique job key per (scheduled post, time); the handler locks the
@@ -91,23 +93,23 @@ the page (no viewer-scoped data survives).
   detected by magic bytes. Images are re-encoded with sharp (EXIF/location stripped,
   orientation applied, ≤ 4096 px; thumbnails ≥ 900 px). GIFs keep animation plus a still.
   Videos (MP4/WebM, ≤ 40 MB) are stored as uploaded — **no server transcoding**. The browser
-  reads dimensions/duration and captures a poster frame on a canvas (`src/lib/video.ts`); the
+  reads dimensions/duration and captures a poster frame on a canvas (`web/src/lib/video.ts`); the
   server re-encodes the poster like any image and stores it as the video's thumbnail. A
   missing or unreadable poster never blocks the upload.
 - Delivery: `GET /api/media/:id` authorizes every read (post visibility, conversation
   membership, owner for unattached files), supports HTTP Range for video seeking, sends
   `nosniff`, a restrictive CSP, and `no-store` for message and protected media.
-- Storage adapters (`src/server/storage`): `local` writes under `STORAGE_DIR` (survives
+- Storage adapters (`web/src/server/storage`): `local` writes under `STORAGE_DIR` (survives
   restarts; atomic rename); `s3` (`s3.ts`) targets any S3-compatible bucket (AWS S3, R2,
   MinIO) with private objects, optional key prefix, ranged reads and paginated prefix
-  deletes. Seed media is always read-only from `assets/seed`. Delivery stays behind
+  deletes. Seed media is always read-only from `web/assets/seed`. Delivery stays behind
   `/api/media/:id` for both. An unknown `STORAGE_DRIVER` fails loudly — no silent fallback.
-  Both adapters pass the same contract suite (`tests/integration/storage-contract.test.ts`);
+  Both adapters pass the same contract suite (`web/tests/integration/storage-contract.test.ts`);
   the S3 run uses an in-process S3-compatible server, **not** real AWS.
 
 ## Messaging
 
-Realtime: writers call `publish()` (`src/server/realtime.ts`) inside their transaction, which
+Realtime: writers call `publish()` (`web/src/server/realtime.ts`) inside their transaction, which
 issues `pg_notify`; PostgreSQL delivers it only on commit. Each server process holds one
 `LISTEN` connection (reconnecting with backoff) and fans events out to Server-Sent Events
 streams (`GET /api/stream`, 25 s keep-alives, `retry: 3000`). Events carry ids only — the
@@ -131,7 +133,7 @@ people or rename; only the admin can remove; the admin role passes on when the a
   `Permissions-Policy`. No secrets are bundled to the browser.
 - Rate limits are persisted in PostgreSQL (posting, likes, reposts, follows, uploads,
   messages, searches, reports, provisioning).
-- Link previews (`src/server/services/link-preview.ts`) are fetched only by the worker:
+- Link previews (`web/src/server/services/link-preview.ts`) are fetched only by the worker:
   http(s) on default ports, no URL credentials, every DNS answer must be public unicast
   (blocks loopback, private, link-local incl. cloud metadata, CGNAT, multicast, reserved and
   IPv4-mapped private), the socket is pinned to the vetted address (no DNS rebinding), each

@@ -107,7 +107,7 @@ database in 1 MB reads, and open-ended video ranges are answered 4 MB at a time.
 
 | Environment | Database | Sign-in |
 |---|---|---|
-| Local development | `ischoolie` on the project-local PostgreSQL (`npm run db:start`) | live mode on :3001 → WorkOS **Staging**, or the local stand-in (`scripts/fake-workos.mjs`) without keys |
+| Local development | `ischoolie` on the project-local PostgreSQL (`npm run db:start`) | live mode on :3001 → WorkOS **Staging**, or the local stand-in (`web/scripts/fake-workos.mjs`) without keys |
 | Automated tests | `ischoolie_test` (same local server) | the local stand-in only (`npm test` refuses any database URL without "test") |
 | Local rehearsal | `ischoolie_rehearsal_source` / `_target` (local) | the local stand-in on :4456 (`npm run migrate:rehearse` refuses non-local servers) |
 | Staging | its own hosted database (or a provider branch) | WorkOS **Staging** — Vercel Preview variables |
@@ -164,7 +164,7 @@ MIGRATION_REHEARSAL=1 E2E_BASE_URL=http://localhost:3000 npx playwright test --p
    database (or branch) for staging. Note the *pooled* URL (runtime) and the *direct* URL
    (migrations, the tool).
 2. **[approval]** WorkOS, in both the Staging and the Production environment (details in
-   [AUTH_INTEGRATION.md](../AUTH_INTEGRATION.md#workos-dashboard)):
+   [AUTH_INTEGRATION.md](AUTH_INTEGRATION.md#workos-dashboard)):
    - Redirects: redirect URI `https://ischooliev21.vercel.app/auth/callback` (Staging: the preview
      URL and `http://localhost:3001/auth/callback`), sign-in endpoint `…/signin`, sign-out redirect
      `https://ischooliev21.vercel.app` (the origin, exactly; Staging: `http://localhost:3001`);
@@ -333,7 +333,7 @@ provider's CA). Store the password in a password manager, never in the repo.
 ## 11. What was verified (locally) and what wasn't
 
 Verified on this machine (see `docs/TEST_RESULTS.md`), with sign-in going to a local WorkOS
-stand-in (`scripts/fake-workos.mjs`) through the real WorkOS SDKs:
+stand-in (`web/scripts/fake-workos.mjs`) through the real WorkOS SDKs:
 
 - `npm run migrate:rehearse`: a Supabase-shaped source (today's schema, `auth.users` with bcrypt
   passwords, Google/GitHub identities, 9 kinds of accounts, a LIVE network with posts, a photo, a

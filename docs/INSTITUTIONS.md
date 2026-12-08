@@ -20,11 +20,11 @@ flowchart LR
 
 | Part | Where |
 |---|---|
-| Access rules, audit and notices | `src/server/institutions/access.ts` |
-| Services and API routes | `src/server/institutions/` |
-| Roles, permissions, validation | `src/lib/institutions.ts` |
-| Screens | `src/features/institutions/` |
-| Tables | end of `prisma/schema.prisma`, migration `20261203120000_institutions` |
+| Access rules, audit and notices | `web/src/server/institutions/access.ts` |
+| Services and API routes | `web/src/server/institutions/` |
+| Roles, permissions, validation | `web/src/lib/institutions.ts` |
+| Screens | `web/src/features/institutions/` |
+| Tables | end of `web/prisma/schema.prisma`, migration `20261203120000_institutions` |
 
 ## Decisions
 
@@ -72,5 +72,5 @@ The migration only adds tables, two columns on `Notification` and two enum value
 
 ## Tests
 
-- `npm test` includes `tests/integration/institutions.test.ts`: verification, staff, isolation between institutions, enrollment, guardians and revocation, as separate people.
+- `npm test` includes `web/tests/integration/institutions.test.ts`: verification, staff, isolation between institutions, enrollment, guardians and revocation, as separate people.
 - `npx playwright test institutions --project=desktop` runs the same journeys in a browser. `SCREENSHOTS=1` refreshes `docs/screenshots/institution-*`.

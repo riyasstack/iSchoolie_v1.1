@@ -76,7 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signIn: async () => {
         const { mode } = await get<{ mode: "demo" | "live" }>("/health");
         if (isWeb) {
-          if (mode === "live") return window.location.assign("/signin?next=/");
+          if (mode === "live") return window.location.assign("/signin?next=/app");
           await api("POST", "/session/start");
         } else {
           const token = mode === "live" ? await signInWithBrowser() : (await api<{ token: string }>("POST", "/app/demo")).token;

@@ -38,7 +38,7 @@ avatars 48/40 px; post text 15/20 px; headings ~19 px bold; colors #14171A / #65
 
 ## Brand
 
-The supplied logo (`assets/brand/ischoolie-logo.svg`, symbol #4409dd) and app icon
-(`assets/brand/ischoolie-app-icon.png`) are only cropped and resized by
+The supplied logo (`web/assets/brand/ischoolie-logo.svg`, symbol #4409dd) and app icon
+(`web/assets/brand/ischoolie-app-icon.png`) are only cropped and resized by
 `npm run assets:brand`. Dark themes use an all-white logo, because the purple symbol is too
 dark to read there.

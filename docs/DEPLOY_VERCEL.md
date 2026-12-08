@@ -12,8 +12,13 @@ Production URL: **https://ischooliev21.vercel.app** (deployment-specific URLs su
 
 ## 1. Project settings
 
-- Framework preset: Next.js (also set by `vercel.json`)
-- Build command: `npm run vercel-build` (set by `vercel.json`). Production builds finish by
+- **Root Directory: `web`** (Settings → Build and Deployment). Without it, every deployment stops
+  on purpose and the previous version stays live.
+- **Include files outside the root directory in the Build Step: on** (Vercel default, same page).
+  The build also turns the Expo app (`mobile/`) into a web page served at **`/app`**.
+- Framework preset: Next.js (also set by `web/vercel.json`)
+- Build command: `npm run vercel-build` (set by `web/vercel.json`). It first builds the Expo app
+  for the browser into `web/public/app` (`web/scripts/build-app.mjs`). Production builds finish by
   applying pending database migrations; if that fails, the new version isn't published.
 - Install command / output directory: defaults
 - Function region: the same region as the database (e.g. `hnd1` for Tokyo).
@@ -28,7 +33,7 @@ migrations) and TimeZone UTC.
 - Runtime: `DATABASE_URL` = the **pooled** connection string (`?sslmode=require`). Hosting
   integrations' `POSTGRES_PRISMA_URL` / `POSTGRES_URL` are read when `DATABASE_URL` isn't set.
 - Migrations: a **direct** connection — `DIRECT_URL`, `DATABASE_URL_UNPOOLED` (Neon) or
-  `POSTGRES_URL_NON_POOLING` (see `src/server/db-url.ts`).
+  `POSTGRES_URL_NON_POOLING` (see `web/src/server/database/db-url.ts`).
 - Staging and local development use their own databases; never point them at production.
 
 ## 3. Environment variables (Production)
@@ -68,7 +73,7 @@ AUTH_INTEGRATION.md.
 
 ## 4. Migrations
 
-Production deployments apply them (`scripts/vercel-migrate.sh`). To run them yourself, use a
+Production deployments apply them (`web/scripts/vercel-migrate.sh`). To run them yourself, use a
 direct connection:
 
 ```bash

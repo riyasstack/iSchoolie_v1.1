@@ -1,6 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs",
-  "buildCommand": "npm run vercel-build",
-  "crons": [{ "path": "/api/cron/jobs", "schedule": "0 4 * * *" }]
+  "framework": null,
+  "buildCommand": "echo 'In Vercel, set Project Settings > Root Directory to: web' && exit 1"
 }

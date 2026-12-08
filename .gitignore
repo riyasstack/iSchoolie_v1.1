@@ -9,7 +9,7 @@ out
 .env
 *.tsbuildinfo
 next-env.d.ts
-src/generated
+web/src/generated
 test-results
 playwright-report
 coverage
@@ -20,3 +20,6 @@ potgresql connection.txt
 # Production cutover secrets (Supabase connection string, WorkOS production key): never commit
 .env.cutover
 .env*.local
+
+# Expo app browser build (made by web/scripts/build-app.mjs)
+web/public/app/
