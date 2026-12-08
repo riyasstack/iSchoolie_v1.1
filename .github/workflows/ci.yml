@@ -166,19 +166,23 @@ jobs:
           # gitleaks reads the whole history: a secret removed later is still leaked.
           fetch-depth: 0
 
-      - name: gitleaks (secrets anywhere in the git history)
+      # Each scanner runs even if an earlier one found something, so one finding can't hide
+      # another; the job still fails if any of them does.
+      - name: gitleaks (secrets anywhere in the git history; reviewed exceptions in .gitleaksignore)
         run: >-
           docker run --rm -v "$PWD:/repo:ro" -w /repo
           zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git /repo --redact --no-banner --exit-code 1
 
       - name: OSV-Scanner (known vulnerabilities in app/, api/, shared/ packages)
+        if: ${{ !cancelled() }}
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
           scan-args: |-
             --lockfile=pnpm-lock.yaml
 
       - name: OSV-Scanner (web/, report only until it retires)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
@@ -186,6 +190,7 @@ jobs:
             --lockfile=web/package-lock.json
 
       - name: Semgrep CE (app/, api/, shared/, scripts/, docker/)
+        if: ${{ !cancelled() }}
         run: >-
           docker run --rm -v "$PWD:/src" -w /src
           semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
@@ -195,6 +200,7 @@ jobs:
           app api shared scripts docker
 
       - name: Trivy (vulnerabilities, secrets and misconfiguration; web/ excluded)
+        if: ${{ !cancelled() }}
         run: >-
           docker run --rm -v "$PWD:/src:ro" -w /src
           aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
