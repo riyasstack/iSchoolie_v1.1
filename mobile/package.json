@@ -9,7 +9,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "deploy:web": "expo export --platform web && eas deploy --prod"
+    "deploy:web": "expo export --platform web && npx eas-cli deploy --prod",
+    "update:preview": "npx eas-cli update --channel preview",
+    "update:production": "npx eas-cli update --channel production"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -25,6 +27,7 @@
     "expo-secure-store": "~58.0.3",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
+    "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

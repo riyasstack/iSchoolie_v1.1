@@ -24,6 +24,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-updates",
       "expo-status-bar",
       "expo-secure-store",
       "expo-web-browser",
@@ -54,6 +55,12 @@
         "projectId": "92fd734d-7658-4204-8f7c-bc8e4df6c803"
       }
     },
-    "owner": "riyasexpo"
+    "owner": "riyasexpo",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/92fd734d-7658-4204-8f7c-bc8e4df6c803"
+    }
   }
 }

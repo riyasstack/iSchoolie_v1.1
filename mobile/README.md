@@ -17,7 +17,20 @@ To publish a new version: `npm --prefix mobile run deploy:web` (needs `npx eas-c
 
 The website only answers addresses listed in its `APP_WEB_ORIGINS` setting (Vercel environment variables), so a new web address must be added there first.
 
-On this computer, Windows redirects EAS CLI's settings folder to another drive and the CLI fails with `EXDEV`. Run it with `APPDATA` pointed at a folder on D: (PowerShell: `$env:APPDATA = 'D:	mpeas-appdata'`).
+On this computer, Windows redirects EAS CLI's settings folder to another drive and the CLI fails with `EXDEV`. Run it with `APPDATA` pointed at a folder on D: (PowerShell: `$env:APPDATA = 'D:\tmp\eas-appdata'`).
+
+## Updating phones without a new build (EAS Update)
+
+Most changes (screens, text, styles, app logic) reach installed apps without a new build or store review:
+
+- Test phones (preview builds): `npm --prefix mobile run update:preview -- --message "What changed"`
+- Everyone (store builds): `npm --prefix mobile run update:production -- --message "What changed"`
+
+The app downloads the update in the background and uses it the next time it is opened.
+
+Each build only takes updates made for the same native code (`runtimeVersion` policy `fingerprint` in `app.json`). After a change to native code (a new Expo package, permissions, the app icon, `app.json` plugins), make a new build with `npx eas-cli build`; updates then go to that build. The web version is published separately with `deploy:web`.
+
+Builds made before EAS Update was set up (8 December 2026) can't receive updates: install a new build once.
 
 ## Real accounts
 
