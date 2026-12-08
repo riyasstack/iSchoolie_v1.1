@@ -14,21 +14,31 @@ Database migrations run before each new version goes live.
 
 Keep Vercel running until step 6. The phone app and the old website use it until then.
 
-## 1. Move the database out of Vercel (do this first)
+## 1. Copy the database into your own Neon account
 
-The Neon database was created through Vercel, so it belongs to Vercel's Neon integration.
-**Deleting the Vercel project or the integration could delete the database.**
+The Neon database was created through Vercel, so it lives in a Neon organization named
+`Vercel: <team>` that Vercel controls. Neon can't transfer projects out of it, so the data is
+**copied** into a project you own. The old database stays untouched until the very end.
+
+**Never uninstall the Neon integration in Vercel: that deletes the databases.**
 
 1. Open the database in Neon: Vercel → **Storage** → the database → **Open in Neon**.
-2. Move the project into a Neon organization you own. Neon calls this *transferring* a project.
-   If you can't find the option, ask Neon support to transfer it out of the Vercel-managed
-   organization.
-3. Note the project's **region** (Settings). If it isn't in Asia, change `region:` in
+2. Note the project's **region** and size. If the region isn't in Asia, change `region:` in
    `render.yaml` to the nearest Render region (`oregon`, `ohio`, `virginia`, `frankfurt` or
    `singapore`), or ask Claude to.
-4. Copy two connection strings from **Connect**:
-   - **pooled** (host contains `-pooler`): this is `DATABASE_URL`
-   - **direct** (pooling switched off): this is `DIRECT_URL`
+3. Click **Connect**, switch **Connection pooling** off and copy the string: the old database's
+   *direct* address, needed for the copy.
+4. Create your own organization in Neon (organization menu, top left), and in it a new project in
+   the **same region**.
+5. In your organization's **Projects** page, click **Import data** and give it the direct address
+   from step 3 (Neon's import handles databases under 10 GB). The copy lands on a branch named
+   `import`: make it the default branch and delete the empty one.
+6. In the new project, click **Connect** and copy two strings:
+   - **pooled** (Connection pooling on, host contains `-pooler`): this is `DATABASE_URL`
+   - **direct** (Connection pooling off): this is `DIRECT_URL`
+
+The copy is a snapshot. Anything posted on the old site after it is not in the new database, so
+do the import shortly before step 4 below (or import again then).
 
 ## 2. Create the server on Render
 
@@ -75,8 +85,10 @@ deploy:web`). Phones need a new build (`npx eas-cli build`).
 
 Only after steps 1 and 5:
 
-1. Check once more in the Neon console that the project is in **your** organization.
+1. Check that the Render server uses the new database (the one in **your** Neon organization).
 2. Vercel → project `ischoolie_v2.1` → Settings → **Delete Project**.
+3. The old database in `Vercel: <team>` can be deleted later from Vercel → Storage, once you're
+   sure you don't need it. Neon keeps a deleted database for 7 days.
 
 Then ask Claude to remove the Vercel files from the repository (`vercel.json`, `web/vercel.json`,
 `web/scripts/vercel-migrate.sh`, `docs/DEPLOY_VERCEL.md`).
