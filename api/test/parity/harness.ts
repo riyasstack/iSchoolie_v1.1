@@ -66,6 +66,7 @@ export class Parity {
   /** Ids created by the old API → the matching ids created by the new one (and back). */
   private oldToNew = new Map<string, string>();
   private newToOld = new Map<string, string>();
+  private seedIds = new Set<string>();
   readonly superB = () => onDatabase(SUPER!, this.dbB);
   readonly superA = () => onDatabase(SUPER!, this.dbA);
 
@@ -103,6 +104,14 @@ export class Parity {
       this.superA(),
       `INSERT INTO "AccountPrivate" ("userId", "workspaceId", "birthDate") SELECT id, "workspaceId", DATE '1990-01-01' FROM "User"`,
     );
+
+    // Every id that exists before the tests run: these must match exactly, never be paired.
+    const idCols = await this.rows<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id' AND data_type = 'text'`,
+    );
+    for (const { table_name } of idCols) {
+      for (const r of await this.rows<{ id: string }>(`SELECT id FROM "${table_name}"`)) this.seedIds.add(r.id);
+    }
 
     // B: an exact copy of A (a template copy needs A to have no connections).
     await prisma.$disconnect();
@@ -275,7 +284,7 @@ export class Parity {
           const [x, y] = pair(co, cn, key);
           return [`<cursor:${JSON.stringify(x)}>`, `<cursor:${JSON.stringify(y)}>`];
         }
-        if (looksLikeId(o) && looksLikeId(n)) {
+        if (looksLikeId(o) && looksLikeId(n) && !this.seedIds.has(o) && !this.seedIds.has(n)) {
           const mapped = this.oldToNew.get(o);
           if (mapped === n) return [`<id:${n}>`, `<id:${n}>`];
           if (!mapped && !this.newToOld.has(n) && !known.has(o)) {

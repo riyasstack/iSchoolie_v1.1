@@ -291,6 +291,58 @@ describe.skipIf(!SUPER || !OWNER || !APP)("row-level security", () => {
       expect(await visible("guardian_a1", "MediaAsset")).toEqual(["media_dm", "media_post"]);
     });
 
+    /** Rows the superuser adds for one test and removes afterwards. */
+    async function withRows(setup: string[], cleanup: string[], run: () => Promise<void>) {
+      for (const st of setup) await superPool.query(st);
+      try {
+        await run();
+      } finally {
+        for (const st of cleanup) await superPool.query(st);
+      }
+    }
+
+    it("adds a follower only by their own follow, or by accepting their pending request (0004)", async () => {
+      const follow = (follower: string, followee: string) => `INSERT INTO public."Follow" ("workspaceId", "followerId", "followeeId") VALUES ('${WS}', '${follower}', '${followee}')`;
+      // Following someone yourself: allowed. Making someone your follower without a request: refused.
+      expect(await tryAs("outsider", follow(ACTORS.outsider, ACTORS.owner_b))).toBe("ok");
+      expect(await tryAs("outsider", follow(ACTORS.owner_b, ACTORS.outsider))).toBe("42501");
+      // With their pending request: allowed (accepting it).
+      await withRows(
+        [`INSERT INTO public."FollowRequest" (id, "workspaceId", "requesterId", "targetId") VALUES ('fr_t', '${WS}', '${ACTORS.owner_b}', '${ACTORS.outsider}')`],
+        [`DELETE FROM public."FollowRequest" WHERE id = 'fr_t'`],
+        async () => expect(await tryAs("outsider", follow(ACTORS.owner_b, ACTORS.outsider))).toBe("ok"),
+      );
+    });
+
+    it("changes only the alerts setting of your own follows (0004)", async () => {
+      await withRows(
+        [`INSERT INTO public."Follow" ("workspaceId", "followerId", "followeeId") VALUES ('${WS}', '${ACTORS.outsider}', '${ACTORS.owner_b}')`],
+        [`DELETE FROM public."Follow" WHERE "followerId" = '${ACTORS.outsider}' AND "followeeId" = '${ACTORS.owner_b}'`],
+        async () => {
+          expect(await tryAs("outsider", `UPDATE public."Follow" SET notify = true WHERE "followerId" = '${ACTORS.outsider}' AND "followeeId" = '${ACTORS.owner_b}'`)).toBe("ok");
+          expect(await tryAs("owner_b", `UPDATE public."Follow" SET notify = true WHERE "followerId" = '${ACTORS.outsider}' AND "followeeId" = '${ACTORS.owner_b}'`)).toBe("0 rows");
+          expect(await tryAs("outsider", `UPDATE public."Follow" SET "followeeId" = '${ACTORS.owner_a}' WHERE "followerId" = '${ACTORS.outsider}' AND "followeeId" = '${ACTORS.owner_b}'`)).toBe("42501");
+        },
+      );
+    });
+
+    it("lets you take back only notifications your own actions caused (0004)", async () => {
+      const rows = `SELECT id FROM public."Notification" WHERE id IN ('n_mine', 'n_other') ORDER BY id`;
+      await withRows(
+        [
+          `INSERT INTO public."Notification" (id, "workspaceId", "recipientId", "actorId", type, "dedupeKey") VALUES ('n_mine', '${WS}', '${ACTORS.owner_b}', '${ACTORS.outsider}', 'LIKE', 'k_mine'), ('n_other', '${WS}', '${ACTORS.owner_b}', '${ACTORS.owner_a}', 'LIKE', 'k_other')`,
+        ],
+        [`DELETE FROM public."Notification" WHERE id IN ('n_mine', 'n_other')`],
+        async () => {
+          // Someone else's: untouched. Your own: gone.
+          await withActor(app, ctxOf("outsider"), (tx) => tx.execute(sql`SELECT rls.retract_notification(${"k_other"})`));
+          expect((await superPool.query(rows)).rows.map((r) => r.id)).toEqual(["n_mine", "n_other"]);
+          await withActor(app, ctxOf("outsider"), (tx) => tx.execute(sql`SELECT rls.retract_notification(${"k_mine"})`));
+          expect((await superPool.query(rows)).rows.map((r) => r.id)).toEqual(["n_other"]);
+        },
+      );
+    });
+
     it("shows blocks only to the two people involved, and private lists only to their owner", async () => {
       expect((await visible("outsider", "Block", { col: "blockerId" })).length).toBe(1);
       expect(await visible("student_a1", "Block", { col: "blockerId" })).toEqual([]);
