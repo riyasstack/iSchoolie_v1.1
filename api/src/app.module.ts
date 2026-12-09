@@ -1,11 +1,16 @@
 import { Inject, Injectable, Module, type DynamicModule, type OnApplicationShutdown } from "@nestjs/common";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
+import { EnvelopeInterceptor, ErrorFilter } from "./common/envelope";
+import { AccessGuard } from "./auth/access";
 import { HealthController } from "./health/health.controller";
 import { PROBES, type Probe } from "./infra/probes";
 import { AccountController, ConsentController, OnboardingController } from "./accounts/accounts.controller";
 import { AccountsService } from "./accounts/accounts.service";
 import { ConsentService } from "./accounts/consent.service";
 import { AUTH_CONFIG, CLOCK, DB, WORKSPACE_ID } from "./app.tokens";
-import { AuthController, SessionController } from "./auth/auth.controller";
+import { AuthController } from "./auth/auth.controller";
+import { CoreRoutes } from "./social/routes/core.controller";
+import { Runner } from "./social/scope";
 import { RateLimiter } from "./auth/rate-limit";
 import { SessionService } from "./auth/sessions.service";
 import { STORE, type KeyValueStore } from "./auth/store";
@@ -45,7 +50,7 @@ export interface AccountsDeps {
 
 function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | "providers"> {
   return {
-    controllers: [AuthController, SessionController, OnboardingController, AccountController, ConsentController],
+    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes],
     providers: [
       { provide: AUTH_CONFIG, useValue: deps.auth },
       { provide: DB, useValue: deps.db },
@@ -58,6 +63,7 @@ function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | 
       ViewerService,
       AccountsService,
       ConsentService,
+      Runner,
     ],
   };
 }
@@ -77,6 +83,9 @@ export class AppModule {
         { provide: PROBES, useValue: deps.probes },
         { provide: SHUTDOWN, useValue: deps.shutdown ?? [] },
         Shutdown,
+        { provide: APP_FILTER, useClass: ErrorFilter },
+        { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
+        { provide: APP_GUARD, useClass: AccessGuard },
         ...(accounts.providers ?? []),
       ],
     };
