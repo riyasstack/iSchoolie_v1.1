@@ -22,6 +22,7 @@ import request from "supertest";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/client";
+import { DbFileStorage } from "../../src/social/storage";
 import { runMigrations } from "../../src/db/migrate";
 import { MemoryStore } from "../../src/auth/store";
 import { hashToken, newToken } from "../../src/auth/tokens";
@@ -137,7 +138,12 @@ export class Parity {
       await b.end();
     }
 
-    // The old API: its own dispatcher, told who is asking (as its live mode would have).
+    // The old API: its own dispatcher, told who is asking (as its live mode would have). Its
+    // storage finds the seed media relative to the working directory, read once at import.
+    const cwd = process.cwd();
+    process.chdir(WEB);
+    await importWeb("server/storage/index.ts");
+    process.chdir(cwd);
     const { routes } = await importWeb<{ routes: unknown[] }>("server/api/routes.ts");
     const { createDispatcher } = await importWeb<{ createDispatcher: (r: unknown[], o: { resolve: () => Promise<unknown> }) => Parity["dispatch"] }>("server/api/http.ts");
     const next = (await import(pathToFileURL(webRequire.resolve("next/server")).href)) as { NextRequest: Parity["NextRequest"] };
@@ -156,6 +162,7 @@ export class Parity {
           workspaceId: ws.id,
           store: new MemoryStore(),
           workos: noWorkos,
+          storage: new DbFileStorage(createDb(this.poolB), ws.id, join(WEB, "assets", "seed")),
         },
       },
     );
@@ -246,6 +253,74 @@ export class Parity {
     return { status: res.status, body: res.body };
   }
 
+  /** A multipart form (uploads) to both APIs: text fields and files. */
+  async bothForm(path: string, fields: Record<string, string>, files: Record<string, { data: Buffer; name: string; type: string }>) {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    for (const [k, f] of Object.entries(files)) form.set(k, new File([new Uint8Array(f.data)], f.name, { type: f.type }));
+    const oldReq = new this.NextRequest(`http://localhost/api${path}`, { method: "POST", headers: { origin: "http://localhost", host: "localhost", "x-ischoolie-csrf": "1" }, body: form });
+    const res = await this.dispatch(oldReq, path.split("/").filter(Boolean));
+    const oldReply = { status: res.status, body: JSON.parse((await res.text()) || "null") as unknown };
+    const u = this.current ? this.users.get(this.current)! : null;
+    let r = request(this.app.getHttpServer()).post(`/v1${this.toNew(path) as string}`);
+    if (u) r = r.set("cookie", `__Host-isc_session=${u.token}`);
+    for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+    for (const [k, f] of Object.entries(files)) r = r.attach(k, f.data, { filename: f.name, contentType: f.type });
+    const nr = await r;
+    return this.compare({ old: oldReply, new: { status: nr.status, body: nr.body } });
+  }
+
+  /** A raw-bytes request (upload parts) to the old API. */
+  async callOldRaw(method: Method, path: string, data: Buffer): Promise<Reply> {
+    const url = `http://localhost/api${path}`;
+    const req = new this.NextRequest(url, {
+      method,
+      headers: { origin: "http://localhost", host: "localhost", "x-ischoolie-csrf": "1", "content-type": "application/octet-stream", "content-length": String(data.length) },
+      body: new Uint8Array(data),
+    });
+    const res = await this.dispatch(req, path.split("/").filter(Boolean));
+    return { status: res.status, body: JSON.parse((await res.text()) || "null") };
+  }
+
+  /** A raw-bytes request (upload parts) to the new API. */
+  async callNewRaw(method: Method, path: string, data: Buffer): Promise<Reply> {
+    const u = this.current ? this.users.get(this.current)! : null;
+    let r = request(this.app.getHttpServer())[method.toLowerCase() as "put"](`/v1${this.toNew(path) as string}`).set("content-type", "application/octet-stream");
+    if (u) r = r.set("cookie", `__Host-isc_session=${u.token}`);
+    const res = await r.send(data);
+    return { status: res.status, body: res.body };
+  }
+
+  /** Raw bytes from both APIs (media delivery): status, the headers that matter, and the bytes. */
+  async bothBytes(path: string, headers: Record<string, string> = {}) {
+    const url = `http://localhost/api${path}`;
+    const res = await this.dispatch(new this.NextRequest(url, { headers: { host: "localhost", ...headers } }), new URL(url).pathname.replace(/^\/api\//, "").split("/").filter(Boolean));
+    const pick = (h: (k: string) => string | null | undefined) => Object.fromEntries(["content-type", "cache-control", "content-range", "content-length"].map((k) => [k, h(k) ?? null]));
+    const oldOut = { status: res.status, headers: pick((k) => res.headers.get(k)), bytes: Buffer.from(await res.arrayBuffer()).toString("base64") };
+    const u = this.current ? this.users.get(this.current)! : null;
+    let r = request(this.app.getHttpServer()).get(`/v1${this.toNew(path) as string}`).buffer(true).parse((res2, cb) => {
+      const chunks: Buffer[] = [];
+      res2.on("data", (c: Buffer) => chunks.push(c));
+      res2.on("end", () => cb(null, Buffer.concat(chunks)));
+    });
+    if (u) r = r.set("cookie", `__Host-isc_session=${u.token}`);
+    for (const [k, v] of Object.entries(headers)) r = r.set(k, v);
+    const nr = await r;
+    const newOut = { status: nr.status, headers: pick((k) => nr.headers[k] as string | undefined), bytes: Buffer.isBuffer(nr.body) ? nr.body.toString("base64") : "" };
+    // Errors are JSON in both: compare status and error body (not transport headers).
+    if (oldOut.status >= 400 || newOut.status >= 400) {
+      const json = (b64: string) => {
+        try {
+          return JSON.parse(Buffer.from(b64, "base64").toString("utf8")) as unknown;
+        } catch {
+          return b64;
+        }
+      };
+      return this.compare({ old: { status: oldOut.status, body: json(oldOut.bytes) }, new: { status: newOut.status, body: json(newOut.bytes) } });
+    }
+    return { old: oldOut, new: newOut };
+  }
+
   /** Replaces ids the old API created with the new API's matching ids. */
   private toNew(x: unknown): unknown {
     if (typeof x === "string") {
@@ -272,12 +347,12 @@ export class Parity {
         if (isRecentIso(oo) && isRecentIso(n) && Math.abs(Date.parse(oo) - Date.parse(n)) < 60_000) return ["<now>", "<now>"];
         // System messages' random client keys.
         if (/^sys-[0-9a-f]{32}$/.test(oo) && /^sys-[0-9a-f]{32}$/.test(n)) return ["<sys>", "<sys>"];
-        // Keys made of parts ("REPLY:<id>", "r:<user>:<post>"): pair part by part.
-        const po = oo.split(":");
-        const pn = n.split(":");
+        // Keys and links made of parts ("REPLY:<id>", "/v1/media/<id>?v=thumb"): pair part by part.
+        const po = oo.split(/([/:?=&])/);
+        const pn = n.split(/([/:?=&])/);
         if (po.length > 1 && po.length === pn.length) {
           const parts = po.map((x, i) => pair(x, pn[i], ""));
-          return [parts.map((x) => x[0]).join(":"), parts.map((x) => x[1]).join(":")];
+          return [parts.map((x) => x[0]).join(""), parts.map((x) => x[1]).join("")];
         }
         // Cursors: compare what they encode.
         const co = cursorJson(o);

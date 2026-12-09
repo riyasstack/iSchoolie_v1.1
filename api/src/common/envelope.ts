@@ -73,7 +73,8 @@ function fromHttpException(e: HttpException): ApiError {
   const body = e.getResponse() as { message?: unknown; issues?: Array<{ path: string; message: string }> } | string;
   const text = typeof body === "string" ? body : typeof body?.message === "string" ? body.message : e.message;
   if (status === 404) return new ApiError("NOT_FOUND", "Unknown API route.");
-  if (status === 413) return new ApiError("PAYLOAD_TOO_LARGE", text);
+  // Multer's limit on uploads: the old API's wording.
+  if (status === 413) return new ApiError("PAYLOAD_TOO_LARGE", text === "File too large" ? "Files must be 40 MB or smaller." : text);
   if (status === 415) return new ApiError("UNSUPPORTED_MEDIA", text);
   if (status === 429) return new ApiError("RATE_LIMITED", text);
   if (status === 401) return new ApiError("SESSION_REQUIRED", text);

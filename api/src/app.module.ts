@@ -14,6 +14,9 @@ import { PostRoutes } from "./social/routes/posts.controller";
 import { UserRoutes } from "./social/routes/users.controller";
 import { MessageRoutes, SearchRoutes } from "./social/routes/search-messages.controller";
 import { Runner } from "./social/scope";
+import { CollectionRoutes } from "./social/routes/collections.controller";
+import { MediaRoutes } from "./social/routes/media.controller";
+import { STORAGE, type FileStorage } from "./social/storage";
 import { RateLimiter } from "./auth/rate-limit";
 import { SessionService } from "./auth/sessions.service";
 import { STORE, type KeyValueStore } from "./auth/store";
@@ -49,11 +52,13 @@ export interface AccountsDeps {
   workos: WorkosPort;
   /** Defaults to Date.now. */
   clock?: () => number;
+  /** Where uploaded files are kept (until Phase 5: the StoredObject table). */
+  storage: FileStorage;
 }
 
 function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | "providers"> {
   return {
-    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes],
+    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes, CollectionRoutes, MediaRoutes],
     providers: [
       { provide: AUTH_CONFIG, useValue: deps.auth },
       { provide: DB, useValue: deps.db },
@@ -61,6 +66,7 @@ function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | 
       { provide: STORE, useValue: deps.store },
       { provide: WORKOS, useValue: deps.workos },
       { provide: CLOCK, useValue: deps.clock ?? Date.now },
+      { provide: STORAGE, useValue: deps.storage },
       RateLimiter,
       SessionService,
       ViewerService,

@@ -4,6 +4,7 @@
  * would weaken security (plain-HTTP origins, the database owner role, a Valkey without a password).
  * Error messages name the setting and the problem, never its value.
  */
+import { join } from "node:path";
 import { z } from "zod";
 
 export type Env = {
@@ -15,6 +16,8 @@ export type Env = {
   valkeyUrl: string;
   corsOrigins: string[];
   auth: AuthConfig;
+  /** The bundled demo media (avatars, photos, GIFs); web/assets/seed until Phase 5 moves files to R2. */
+  seedMediaDir: string;
 };
 
 /** Sign-in settings (Phase 3). */
@@ -62,6 +65,7 @@ const schema = z.object({
   WEB_APP_URL: z.string().min(1),
   APP_REDIRECT_URIS: z.string().min(1),
   TRUST_CLOUDFLARE: z.enum(["true", "false"]).default("false"),
+  SEED_MEDIA_DIR: z.string().min(1).default(join(__dirname, "..", "..", "..", "web", "assets", "seed")),
 });
 
 /** The app's own scheme (iSchoolie's store builds) for app sign-in hand-offs. */
@@ -184,6 +188,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     databaseOwnerRole: s.DATABASE_OWNER_ROLE,
     valkeyUrl: s.VALKEY_URL,
     corsOrigins: [...new Set(origins)],
+    seedMediaDir: s.SEED_MEDIA_DIR,
     auth: {
       workosClientId: s.WORKOS_CLIENT_ID,
       workosApiKey: s.WORKOS_API_KEY,

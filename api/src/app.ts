@@ -60,6 +60,8 @@ export async function createApp(config: AppConfig, deps: AppDeps): Promise<NestE
   app.enableCsrfProtection({ trustedOrigins: config.corsOrigins });
 
   app.use(express.json({ limit: BODY_LIMIT, strict: true, type: "application/json" }));
+  // Upload parts are raw bytes, 4 MB each (see social/media.ts).
+  app.use(/^\/v1\/media\/uploads\/[^/]+\/parts\/\d+$/, express.raw({ type: () => true, limit: "4200kb" }));
   app.use(bodyErrors);
 
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });

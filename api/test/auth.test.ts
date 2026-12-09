@@ -11,6 +11,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { createApp } from "../src/app";
 import { sql } from "drizzle-orm";
 import { createDb } from "../src/db/client";
+import { DbFileStorage } from "../src/social/storage";
 import { withActor } from "../src/db/tx";
 import { runMigrations } from "../src/db/migrate";
 import { MemoryStore } from "../src/auth/store";
@@ -185,7 +186,7 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     workspaceId = (await appPool.query<{ id: string }>("SELECT rls.live_workspace_id() AS id")).rows[0]!.id;
     app = await createApp(
       { nodeEnv: "test", corsOrigins: [WEB] },
-      { probes: [], accounts: { auth, db: createDb(appPool), workspaceId, store: new MemoryStore(() => now), workos, clock: () => now } },
+      { probes: [], accounts: { auth, db: createDb(appPool), workspaceId, store: new MemoryStore(() => now), workos, clock: () => now, storage: new DbFileStorage(createDb(appPool), workspaceId, "") } },
     );
     await app.init();
   }, 120_000);

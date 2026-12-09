@@ -11,6 +11,7 @@ import { createValkey, valkeyProbe } from "./infra/valkey";
 import { createDb } from "./db/client";
 import { ValkeyStore } from "./auth/store";
 import { WorkosClient } from "./auth/workos";
+import { DbFileStorage } from "./social/storage";
 
 async function main() {
   const log = new Logger("startup");
@@ -48,13 +49,15 @@ async function main() {
     process.exit(1);
   }
 
+  const db = createDb(pool);
   const app = await createApp(env, {
     probes: [databaseProbe(pool), valkeyProbe(valkey)],
     shutdown: [closeAll],
     accounts: {
       auth: env.auth,
-      db: createDb(pool),
+      db,
       workspaceId,
+      storage: new DbFileStorage(db, workspaceId, env.seedMediaDir),
       store: new ValkeyStore(valkey),
       workos: new WorkosClient({ clientId: env.auth.workosClientId, apiKey: env.auth.workosApiKey, redirectUri: env.auth.workosRedirectUri }),
     },
