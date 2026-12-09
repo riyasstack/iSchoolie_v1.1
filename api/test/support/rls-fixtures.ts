@@ -91,7 +91,7 @@ export async function seedRlsFixtures(db: NodePgDatabase<typeof t>) {
     grant("m_other", "inst_x", "OWNER", WS2),
   ]);
 
-  const year = (id: string, institutionId: string) => ({ id, workspaceId: WS, institutionId, name: "2026-27", startsOn: "2026-06-01", endsOn: "2027-04-30" });
+  const year = (id: string, institutionId: string) => ({ id, workspaceId: WS, institutionId, name: "2026-27", startsOn: new Date("2026-06-01"), endsOn: new Date("2027-04-30") });
   await db.insert(t.academicYear).values([year("y_a", "inst_a"), year("y_b", "inst_b"), year("y_s", "inst_s"), year("y_r", "inst_r")]);
   await db.insert(t.department).values([{ id: "dept_a", workspaceId: WS, institutionId: "inst_a", name: "Science" }]);
   await db.insert(t.subject).values([
@@ -110,7 +110,7 @@ export async function seedRlsFixtures(db: NodePgDatabase<typeof t>) {
   ]);
 
   const student = (id: string, institutionId: string, userId: string | null, birthDate: string, extra: Partial<typeof t.studentRecord.$inferInsert> = {}) =>
-    ({ id, workspaceId: WS, institutionId, admissionNo: id, fullName: id, userId, birthDate, status: "ACTIVE" as const, updatedAt: now, ...extra });
+    ({ id, workspaceId: WS, institutionId, admissionNo: id, fullName: id, userId, birthDate: new Date(birthDate), status: "ACTIVE" as const, updatedAt: now, ...extra });
   await db.insert(t.studentRecord).values([
     student("s_a1", "inst_a", ACTORS.student_a1, "2013-05-01"),
     student("s_a2", "inst_a", null, "2012-01-01", { claimCodeHash: CLAIM_CODE_HASH, claimCodeExpiresAt: future }),

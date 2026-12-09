@@ -151,7 +151,7 @@ export async function typeahead(s: Scope, query: string) {
   const tagRows = (
     await s.tx.execute(sql`
       SELECT tag, COUNT(*) AS n FROM (SELECT unnest("hashtags") AS tag FROM ${t.post} WHERE "workspaceId" = ${ws} AND "deletedAt" IS NULL) t
-      WHERE tag LIKE ${bare.replace(/[%_\\]/g, "") + "%"} GROUP BY tag ORDER BY n DESC LIMIT 5`)
+      WHERE tag LIKE ${bare.replace(/[%_\\]/g, "") + "%"} GROUP BY tag ORDER BY n DESC, tag ASC LIMIT 5`)
   ).rows as { tag: string; n: string }[];
   const topics = await s.tx.select().from(t.topic).where(and(eq(t.topic.workspaceId, ws), ilike(t.topic.name, `%${likeEscape(bare)}%`))).orderBy(asc(t.topic.name)).limit(3);
   const institutions =

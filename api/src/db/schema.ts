@@ -950,8 +950,8 @@ export const academicYear = pgTable("AcademicYear", {
 	workspaceId: text().notNull(),
 	institutionId: text().notNull(),
 	name: text().notNull(),
-	startsOn: date().notNull(),
-	endsOn: date().notNull(),
+	startsOn: date({ mode: 'date' }).notNull(),
+	endsOn: date({ mode: 'date' }).notNull(),
 	isCurrent: boolean().default(false).notNull(),
 	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
@@ -975,8 +975,8 @@ export const academicTerm = pgTable("AcademicTerm", {
 	institutionId: text().notNull(),
 	yearId: text().notNull(),
 	name: text().notNull(),
-	startsOn: date().notNull(),
-	endsOn: date().notNull(),
+	startsOn: date({ mode: 'date' }).notNull(),
+	endsOn: date({ mode: 'date' }).notNull(),
 }, (table) => [
 	uniqueIndex("AcademicTerm_yearId_name_key").using("btree", table.yearId.asc().nullsLast().op("text_ops"), table.name.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1150,7 +1150,7 @@ export const studentRecord = pgTable("StudentRecord", {
 	institutionId: text().notNull(),
 	admissionNo: text().notNull(),
 	fullName: text().notNull(),
-	birthDate: date(),
+	birthDate: date({ mode: 'date' }),
 	status: studentStatus().default('ACTIVE').notNull(),
 	userId: text(),
 	linkedAt: timestamp({ precision: 3, mode: 'date' }),

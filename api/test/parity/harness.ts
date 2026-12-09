@@ -100,6 +100,8 @@ export class Parity {
     this.workspaceId = ws.id;
     this.workspaceCreatedAt = ws.createdAt as Date;
     await prisma.$transaction((tx: unknown) => seedWorkspace(tx, ws.id), { timeout: 120_000 });
+    // iSchoolie's reviewer (the demo seed grants it only in demo workspaces).
+    await runSql(this.superA(), `INSERT INTO "PlatformGrant" ("workspaceId", "userId", role) SELECT "workspaceId", id, 'ADMIN' FROM "User" WHERE handle = 'ischoolie_team'`);
     // Adults, so every seeded person is a full member in the new API too.
     await runSql(
       this.superA(),
@@ -119,6 +121,14 @@ export class Parity {
     await runSql(SUPER!, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${this.dbA}' AND pid <> pg_backend_pid()`);
     this.dbB = `parity_b_${this.dbA.slice("parity_a_".length)}`;
     await runSql(SUPER!, `CREATE DATABASE ${this.dbB} TEMPLATE ${this.dbA}`);
+    // The old API's own database never had the Phase 2 guard triggers, which read the request
+    // settings only the new API sets. Off in A (as on Neon), on in B.
+    await runSql(
+      this.superA(),
+      `ALTER TABLE "Institution" DISABLE TRIGGER "Institution_guard";
+       ALTER TABLE "InstitutionMembership" DISABLE TRIGGER "InstitutionMembership_guard";
+       ALTER TABLE "GuardianLink" DISABLE TRIGGER "GuardianLink_guard";`,
+    );
 
     // The new API's sessions, one per person, straight into B.
     const b = new Client({ connectionString: this.superB() });
@@ -253,6 +263,11 @@ export class Parity {
     return { status: res.status, body: res.body };
   }
 
+  /** The same request with a different body for each API (e.g. a one-time code each issued). */
+  async bothWith(method: Method, path: string, oldBody: unknown, newBody: unknown) {
+    return this.compare({ old: await this.callOld(method, path, oldBody), new: await this.callNew(method, this.toNew(path) as string, newBody) });
+  }
+
   /** A multipart form (uploads) to both APIs: text fields and files. */
   async bothForm(path: string, fields: Record<string, string>, files: Record<string, { data: Buffer; name: string; type: string }>) {
     const form = new FormData();
@@ -345,6 +360,9 @@ export class Parity {
         const oo = o.replace(/\/api\//g, "/v1/");
         if (oo === n) return [oo, n];
         if (isRecentIso(oo) && isRecentIso(n) && Math.abs(Date.parse(oo) - Date.parse(n)) < 60_000) return ["<now>", "<now>"];
+        // One-time codes (random per API).
+        const CODE = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
+        if (key === "code" && CODE.test(oo) && CODE.test(n)) return ["<code>", "<code>"];
         // System messages' random client keys.
         if (/^sys-[0-9a-f]{32}$/.test(oo) && /^sys-[0-9a-f]{32}$/.test(n)) return ["<sys>", "<sys>"];
         // Keys and links made of parts ("REPLY:<id>", "/v1/media/<id>?v=thumb"): pair part by part.
@@ -374,7 +392,10 @@ export class Parity {
       }
       // Lists the old API returned in no defined order: compare them sorted.
       if (UNORDERED.has(key) && Array.isArray(o) && Array.isArray(n)) {
-        const key = (x: unknown) => String((x as { id?: string; userId?: string }).id ?? (x as { userId?: string }).userId);
+        const key = (x: unknown) => {
+          const o = x as { id?: string; userId?: string; tag?: string };
+          return String(o.id ?? o.userId ?? o.tag);
+        };
         const byId = (a: unknown[]) => [...a].sort((x, y) => key(x).localeCompare(key(y)));
         return pair(byId(o), byId(n), "");
       }
@@ -419,7 +440,7 @@ function cursorJson(s: string): object | null {
 }
 
 /** Arrays (by key) whose order the old API never defined. */
-const UNORDERED = new Set(["participants", "readBy"]);
+const UNORDERED = new Set(["participants", "readBy", "hashtags"]);
 
 const isRecentIso = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s) && Math.abs(Date.now() - Date.parse(s)) < 30 * 86400_000;
 /** Old ids are cuids or 32-hex; new ones are UUIDs. */

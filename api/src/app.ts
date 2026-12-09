@@ -60,6 +60,15 @@ export async function createApp(config: AppConfig, deps: AppDeps): Promise<NestE
   app.enableCsrfProtection({ trustedOrigins: config.corsOrigins });
 
   app.use(express.json({ limit: BODY_LIMIT, strict: true, type: "application/json" }));
+  // Private documents (evidence, guardian documents, class resources) are refused before they're
+  // read when they can't fit, with the old API's wording.
+  app.use(/^\/v1\/(institution-applications\/[^/]+\/files|me\/guardian\/[^/]+\/files|workspace\/institutions\/[^/]+\/classes\/[^/]+\/resources)$/, (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.method === "POST" && Number(req.headers["content-length"] ?? 0) > 4 * 1024 * 1024 + 64 * 1024) {
+      res.status(413).json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Documents must be 4 MB or smaller.", requestId: (req as express.Request & { requestId?: string }).requestId } });
+      return;
+    }
+    next();
+  });
   // Upload parts are raw bytes, 4 MB each (see social/media.ts).
   app.use(/^\/v1\/media\/uploads\/[^/]+\/parts\/\d+$/, express.raw({ type: () => true, limit: "4200kb" }));
   app.use(bodyErrors);

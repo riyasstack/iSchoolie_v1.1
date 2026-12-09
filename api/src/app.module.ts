@@ -17,6 +17,7 @@ import { Runner } from "./social/scope";
 import { CollectionRoutes } from "./social/routes/collections.controller";
 import { MediaRoutes } from "./social/routes/media.controller";
 import { STORAGE, type FileStorage } from "./social/storage";
+import { InstitutionRoutes } from "./institutions/institutions.controller";
 import { RateLimiter } from "./auth/rate-limit";
 import { SessionService } from "./auth/sessions.service";
 import { STORE, type KeyValueStore } from "./auth/store";
@@ -58,7 +59,7 @@ export interface AccountsDeps {
 
 function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | "providers"> {
   return {
-    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes, CollectionRoutes, MediaRoutes],
+    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes, CollectionRoutes, MediaRoutes, InstitutionRoutes],
     providers: [
       { provide: AUTH_CONFIG, useValue: deps.auth },
       { provide: DB, useValue: deps.db },

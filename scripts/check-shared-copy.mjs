@@ -23,6 +23,7 @@ const read = (path) =>
 const elsewhere = {
   "schemas.ts": { path: join(root, "web", "src", "lib", "schemas.ts"), from: '"../shared/text"', to: '"./text"' },
   "search-query.ts": { path: join(root, "web", "src", "lib", "search-query.ts"), from: "", to: "" },
+  "institutions.ts": { path: join(root, "web", "src", "lib", "institutions.ts"), from: '"../shared/text"', to: '"./text"' },
 };
 
 const a = files(oldDir);
