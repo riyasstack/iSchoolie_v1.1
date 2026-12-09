@@ -3,7 +3,8 @@
  * old app's 11 migrations (web/prisma/migrations) build. Two scratch databases, one each way,
  * compared column by column, constraint by constraint, index by index. Row-level security,
  * policies and the new guard triggers are expected to differ (that is what Phase 2 adds); none of
- * the old triggers may go missing. Needs TEST_SUPERUSER_DATABASE_URL and TEST_OWNER_DATABASE_URL.
+ * the old triggers may go missing. New tables (Phase 3 on) are left out of the comparison: they
+ * add to the old ones and change none. Needs TEST_SUPERUSER_DATABASE_URL and TEST_OWNER_DATABASE_URL.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
@@ -12,6 +13,10 @@ import { applyLegacyMigrations, createScratchDatabase, dropScratchDatabase, onDa
 
 const SUPER = process.env.TEST_SUPERUSER_DATABASE_URL;
 const OWNER = process.env.TEST_OWNER_DATABASE_URL;
+
+/** Tables the old app never had (added from Phase 3 on). */
+const NEW_TABLES = ["ApiSession", "AccountPrivate", "GuardianConsentRequest", "AccountConsent"];
+const onNewTable = (row: string) => NEW_TABLES.some((t) => row.startsWith(`${t}.`) || row.startsWith(`${t} `) || row.includes(`ON public."${t}"`));
 
 const QUERIES = {
   columns: `SELECT cl.relname || '.' || a.attname || ' #' || a.attnum || ' ' || format_type(a.atttypid, a.atttypmod)
@@ -50,6 +55,7 @@ describe.skipIf(!SUPER || !OWNER)("the new migrations build the same tables as t
   let current = "";
   let before: Awaited<ReturnType<typeof fingerprint>>;
   let after: Awaited<ReturnType<typeof fingerprint>>;
+  let newTables = new Set<string>();
 
   beforeAll(async () => {
     legacy = await createScratchDatabase(SUPER!, "legacy");
@@ -57,7 +63,9 @@ describe.skipIf(!SUPER || !OWNER)("the new migrations build the same tables as t
     await applyLegacyMigrations(onDatabase(OWNER!, legacy));
     await runMigrations(onDatabase(OWNER!, current), "ischoolie_owner");
     before = await fingerprint(onDatabase(SUPER!, legacy));
-    after = await fingerprint(onDatabase(SUPER!, current));
+    const full = await fingerprint(onDatabase(SUPER!, current));
+    newTables = new Set(full.columns.filter(onNewTable).map((c) => c.split(".")[0]!));
+    after = Object.fromEntries(Object.entries(full).map(([k, rows]) => [k, rows.filter((r) => !onNewTable(r))])) as typeof full;
   }, 180_000);
 
   afterAll(async () => {
@@ -65,6 +73,9 @@ describe.skipIf(!SUPER || !OWNER)("the new migrations build the same tables as t
     if (current) await dropScratchDatabase(SUPER!, current);
   });
 
+  it("adds only the new account tables", () => {
+    expect([...newTables].sort()).toEqual([...NEW_TABLES].sort());
+  });
   it("has the same 72 tables and columns (types, nullability, defaults, storage)", () => {
     expect(new Set(after.columns.map((c) => c.split(".")[0])).size).toBe(72);
     expect(after.columns).toEqual(before.columns);

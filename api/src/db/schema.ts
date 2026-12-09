@@ -1996,3 +1996,117 @@ export const participant = pgTable("Participant", {
 		}).onUpdate("cascade").onDelete("cascade"),
 	primaryKey({ columns: [table.conversationId, table.userId], name: "Participant_pkey"}),
 ]).enableRLS();
+
+// ============================================================================ Phase 3: accounts
+// Added by hand (not pulled). Foreign keys list their columns in matching order.
+
+/**
+ * Sign-in sessions issued by this API: a web cookie or an app bearer token. Only hashes are
+ * stored. An app sign-in first holds a one-time code (codeHash, bound to the app's PKCE
+ * challenge) that is swapped once for the token. userId stays empty until onboarding.
+ */
+export const apiSession = pgTable("ApiSession", {
+	id: text().primaryKey().notNull(),
+	workspaceId: text().notNull(),
+	kind: text().notNull(),
+	subject: text().notNull(),
+	workosSessionId: text(),
+	email: text().default('').notNull(),
+	emailVerified: boolean().default(false).notNull(),
+	name: text().default('').notNull(),
+	userId: text(),
+	tokenHash: text(),
+	codeHash: text(),
+	challenge: text(),
+	codeExpiresAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastSeenAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastCheckedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+}, (table) => [
+	uniqueIndex("ApiSession_tokenHash_key").using("btree", table.tokenHash.asc().nullsLast().op("text_ops")),
+	uniqueIndex("ApiSession_codeHash_key").using("btree", table.codeHash.asc().nullsLast().op("text_ops")),
+	index("ApiSession_workspaceId_userId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
+	index("ApiSession_subject_idx").using("btree", table.subject.asc().nullsLast().op("text_ops")),
+	index("ApiSession_expiresAt_idx").using("btree", table.expiresAt.asc().nullsLast().op("timestamp_ops")),
+	foreignKey({
+			columns: [table.workspaceId],
+			foreignColumns: [demoWorkspace.id],
+			name: "ApiSession_workspaceId_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	foreignKey({
+			columns: [table.workspaceId, table.userId],
+			foreignColumns: [user.workspaceId, user.id],
+			name: "ApiSession_workspaceId_userId_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	check("ApiSession_kind_check", sql`kind IN ('web', 'app')`),
+	check("ApiSession_code_check", sql`(("codeHash" IS NULL) = ("challenge" IS NULL)) AND (("codeHash" IS NULL) = ("codeExpiresAt" IS NULL))`),
+]).enableRLS();
+
+/** A person's date of birth: needed for the age rules, private to them. */
+export const accountPrivate = pgTable("AccountPrivate", {
+	userId: text().primaryKey().notNull(),
+	workspaceId: text().notNull(),
+	birthDate: date({ mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.workspaceId],
+			foreignColumns: [demoWorkspace.id],
+			name: "AccountPrivate_workspaceId_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	foreignKey({
+			columns: [table.workspaceId, table.userId],
+			foreignColumns: [user.workspaceId, user.id],
+			name: "AccountPrivate_workspaceId_userId_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]).enableRLS();
+
+/** A one-time code an under-18 member gives a parent or guardian, who enters it to consent. */
+export const guardianConsentRequest = pgTable("GuardianConsentRequest", {
+	id: text().primaryKey().notNull(),
+	workspaceId: text().notNull(),
+	childId: text().notNull(),
+	codeHash: text().notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	usedAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	uniqueIndex("GuardianConsentRequest_codeHash_key").using("btree", table.codeHash.asc().nullsLast().op("text_ops")),
+	index("GuardianConsentRequest_workspaceId_childId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.childId.asc().nullsLast().op("text_ops")),
+	foreignKey({
+			columns: [table.workspaceId, table.childId],
+			foreignColumns: [user.workspaceId, user.id],
+			name: "GuardianConsentRequest_workspaceId_childId_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+]).enableRLS();
+
+/**
+ * Account-level consent history for under-18 members: given or withdrawn by a parent or guardian.
+ * Append-only (a trigger rejects edits and deletions). The latest row decides.
+ */
+export const accountConsent = pgTable("AccountConsent", {
+	id: text().primaryKey().notNull(),
+	workspaceId: text().notNull(),
+	childId: text().notNull(),
+	guardianId: text().notNull(),
+	granted: boolean().notNull(),
+	relationship: text().default('').notNull(),
+	version: text().notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	index("AccountConsent_workspaceId_childId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.childId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("timestamp_ops")),
+	index("AccountConsent_workspaceId_guardianId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.guardianId.asc().nullsLast().op("text_ops")),
+	foreignKey({
+			columns: [table.workspaceId, table.childId],
+			foreignColumns: [user.workspaceId, user.id],
+			name: "AccountConsent_workspaceId_childId_fkey"
+		}),
+	foreignKey({
+			columns: [table.workspaceId, table.guardianId],
+			foreignColumns: [user.workspaceId, user.id],
+			name: "AccountConsent_workspaceId_guardianId_fkey"
+		}),
+	check("AccountConsent_not_self", sql`"childId" <> "guardianId"`),
+]).enableRLS();

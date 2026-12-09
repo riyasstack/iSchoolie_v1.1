@@ -31,6 +31,8 @@ export interface Lookups {
   sessionCodeHash?: string;
   /** Hash of the guardian invitation code typed: shows that one invitation and its student. */
   guardianCodeHash?: string;
+  /** Hash of the consent code an under-18 member gave a guardian: shows that one request. */
+  consentCodeHash?: string;
   // Enrollment codes need no setting: rls.use_enrollment_code() uses one up without showing the record.
 }
 
@@ -39,6 +41,7 @@ const LOOKUP_SETTINGS: Record<keyof Lookups, string> = {
   sessionTokenHash: "app.session_token_hash",
   sessionCodeHash: "app.session_code_hash",
   guardianCodeHash: "app.guardian_code_hash",
+  consentCodeHash: "app.consent_code_hash",
 };
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
