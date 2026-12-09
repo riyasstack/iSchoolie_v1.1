@@ -149,6 +149,7 @@ export function matchesMutedPhrase(textLower: string, phraseLower: string): bool
   if (!phraseLower) return false;
   if (phraseLower.startsWith("#") || phraseLower.startsWith("@")) return textLower.includes(phraseLower);
   const escaped = phraseLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- the phrase is escaped above, so the pattern is literal text between fixed boundaries (no ReDoS). Reviewed 9 Dec 2026.
   return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, "u").test(textLower);
 }
 

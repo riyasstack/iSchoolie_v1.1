@@ -23,7 +23,8 @@ try {
     encoding: "utf8",
   });
   if (r.status !== 0) {
-    console.error(r.stdout, r.stderr);
+    // A fixed format string: drizzle-kit's output is printed as data, never read as a format.
+    console.error("drizzle-kit generate failed:\n%s\n%s", r.stdout, r.stderr);
     process.exit(1);
   }
   if (sqlFiles() !== before) {
