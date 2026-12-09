@@ -44,15 +44,15 @@ export const job = pgTable("Job", {
 	type: text().notNull(),
 	payload: jsonb().notNull(),
 	uniqueKey: text().notNull(),
-	runAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	runAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 	status: jobStatus().default('QUEUED').notNull(),
 	attempts: integer().default(0).notNull(),
 	maxAttempts: integer().default(5).notNull(),
-	lockedAt: timestamp({ precision: 3, mode: 'string' }),
+	lockedAt: timestamp({ precision: 3, mode: 'date' }),
 	lockedBy: text(),
 	lastError: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	finishedAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	finishedAt: timestamp({ precision: 3, mode: 'date' }),
 }, (table) => [
 	index("Job_status_runAt_idx").using("btree", table.status.asc().nullsLast().op("timestamp_ops"), table.runAt.asc().nullsLast().op("timestamp_ops")),
 	uniqueIndex("Job_uniqueKey_key").using("btree", table.uniqueKey.asc().nullsLast().op("text_ops")),
@@ -62,7 +62,7 @@ export const poll = pgTable("Poll", {
 	id: text().primaryKey().notNull(),
 	workspaceId: text().notNull(),
 	postId: text().notNull(),
-	endsAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	endsAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	uniqueIndex("Poll_postId_key").using("btree", table.postId.asc().nullsLast().op("text_ops")),
 	uniqueIndex("Poll_workspaceId_postId_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.postId.asc().nullsLast().op("text_ops")),
@@ -82,9 +82,9 @@ export const demoWorkspace = pgTable("DemoWorkspace", {
 	id: text().primaryKey().notNull(),
 	kind: workspaceKind().default('DEMO').notNull(),
 	seedVersion: integer().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	lastActiveAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastActiveAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }),
 }, (table) => [
 	index("DemoWorkspace_kind_expiresAt_idx").using("btree", table.kind.asc().nullsLast().op("timestamp_ops"), table.expiresAt.asc().nullsLast().op("timestamp_ops")),
 ]).enableRLS();
@@ -93,9 +93,9 @@ export const demoSession = pgTable("DemoSession", {
 	tokenHash: text().primaryKey().notNull(),
 	workspaceId: text().notNull(),
 	actorId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	lastSeenAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastSeenAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("DemoSession_expiresAt_idx").using("btree", table.expiresAt.asc().nullsLast().op("timestamp_ops")),
 	index("DemoSession_workspaceId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops")),
@@ -128,7 +128,7 @@ export const user = pgTable("User", {
 	isSeedActor: boolean().default(true).notNull(),
 	dmPolicy: dmPolicy().default('EVERYONE').notNull(),
 	pinnedPostId: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("User_displayName_trgm_idx").using("gin", table.displayName.asc().nullsLast().op("gin_trgm_ops")),
 	index("User_handleLower_trgm_idx").using("gin", table.handleLower.asc().nullsLast().op("gin_trgm_ops")),
@@ -163,7 +163,7 @@ export const preferences = pgTable("Preferences", {
 	filterNoAvatar: boolean().default(false).notNull(),
 	showReadReceipts: boolean().default(true).notNull(),
 	searchHideSensitive: boolean().default(true).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	uniqueIndex("Preferences_workspaceId_userId_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -183,7 +183,7 @@ export const followRequest = pgTable("FollowRequest", {
 	workspaceId: text().notNull(),
 	requesterId: text().notNull(),
 	targetId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("FollowRequest_requesterId_targetId_key").using("btree", table.requesterId.asc().nullsLast().op("text_ops"), table.targetId.asc().nullsLast().op("text_ops")),
 	index("FollowRequest_workspaceId_targetId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.targetId.asc().nullsLast().op("text_ops")),
@@ -212,8 +212,8 @@ export const mutedWord = pgTable("MutedWord", {
 	phraseLower: text().notNull(),
 	inHome: boolean().default(true).notNull(),
 	inNotifications: boolean().default(true).notNull(),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("MutedWord_userId_phraseLower_key").using("btree", table.userId.asc().nullsLast().op("text_ops"), table.phraseLower.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -243,8 +243,8 @@ export const post = pgTable("Post", {
 	replyAudience: replyAudience().default('EVERYONE').notNull(),
 	clientKey: text(),
 	publicationKey: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	deletedAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	deletedAt: timestamp({ precision: 3, mode: 'date' }),
 }, (table) => [
 	uniqueIndex("Post_authorId_clientKey_key").using("btree", table.authorId.asc().nullsLast().op("text_ops"), table.clientKey.asc().nullsLast().op("text_ops")),
 	index("Post_hashtags_gin_idx").using("gin", table.hashtags.asc().nullsLast().op("array_ops")),
@@ -293,7 +293,7 @@ export const mediaAsset = pgTable("MediaAsset", {
 	alt: text().default('').notNull(),
 	status: mediaStatus().default('READY').notNull(),
 	error: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("MediaAsset_workspaceId_ownerId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.ownerId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -336,7 +336,7 @@ export const list = pgTable("List", {
 	description: text().default('').notNull(),
 	bannerMediaId: text(),
 	isPrivate: boolean().default(false).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("List_workspaceId_ownerId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.ownerId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -375,9 +375,9 @@ export const moment = pgTable("Moment", {
 	title: text().notNull(),
 	description: text().default('').notNull(),
 	coverMediaId: text(),
-	publishedAt: timestamp({ precision: 3, mode: 'string' }),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	publishedAt: timestamp({ precision: 3, mode: 'date' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("Moment_workspaceId_ownerId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.ownerId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -399,8 +399,8 @@ export const conversation = pgTable("Conversation", {
 	name: text(),
 	directKey: text(),
 	createdById: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	lastMessageAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastMessageAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("Conversation_workspaceId_directKey_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.directKey.asc().nullsLast().op("text_ops")),
 	index("Conversation_workspaceId_lastMessageAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("timestamp_ops"), table.lastMessageAt.asc().nullsLast().op("text_ops")),
@@ -425,7 +425,7 @@ export const message = pgTable("Message", {
 	text: text().default('').notNull(),
 	sharedPostId: text(),
 	clientKey: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("Message_senderId_clientKey_key").using("btree", table.senderId.asc().nullsLast().op("text_ops"), table.clientKey.asc().nullsLast().op("text_ops")),
 	index("Message_workspaceId_conversationId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.conversationId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("timestamp_ops")),
@@ -455,7 +455,7 @@ export const hiddenReply = pgTable("HiddenReply", {
 	workspaceId: text().notNull(),
 	postId: text().primaryKey().notNull(),
 	hiddenById: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("HiddenReply_workspaceId_postId_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.postId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -480,7 +480,7 @@ export const savedSearch = pgTable("SavedSearch", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	query: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("SavedSearch_userId_query_key").using("btree", table.userId.asc().nullsLast().op("text_ops"), table.query.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -500,7 +500,7 @@ export const recentSearch = pgTable("RecentSearch", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	query: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("RecentSearch_userId_query_key").using("btree", table.userId.asc().nullsLast().op("text_ops"), table.query.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -520,8 +520,8 @@ export const draft = pgTable("Draft", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	payload: jsonb().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("Draft_workspaceId_userId_updatedAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops"), table.updatedAt.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -541,13 +541,13 @@ export const scheduledPost = pgTable("ScheduledPost", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	payload: jsonb().notNull(),
-	scheduledFor: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	scheduledFor: timestamp({ precision: 3, mode: 'date' }).notNull(),
 	timezone: text().notNull(),
 	status: scheduledStatus().default('PENDING').notNull(),
 	publishedPostId: text(),
 	lastError: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("ScheduledPost_workspaceId_userId_status_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -571,7 +571,7 @@ export const report = pgTable("Report", {
 	category: text().notNull(),
 	details: text().default('').notNull(),
 	status: text().default('received').notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Report_workspaceId_reporterId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.reporterId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -593,7 +593,7 @@ export const postEvent = pgTable("PostEvent", {
 	actorId: text().notNull(),
 	type: text().notNull(),
 	dedupeKey: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("PostEvent_workspaceId_dedupeKey_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.dedupeKey.asc().nullsLast().op("text_ops")),
 	index("PostEvent_workspaceId_postId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.postId.asc().nullsLast().op("text_ops")),
@@ -625,8 +625,8 @@ export const linkPreview = pgTable("LinkPreview", {
 	siteName: text(),
 	imageMediaId: text(),
 	error: text(),
-	fetchedAt: timestamp({ precision: 3, mode: 'string' }),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	fetchedAt: timestamp({ precision: 3, mode: 'date' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("LinkPreview_workspaceId_url_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.url.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -642,7 +642,7 @@ export const authIdentity = pgTable("AuthIdentity", {
 	subject: text().notNull(),
 	userId: text().notNull(),
 	email: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("AuthIdentity_provider_subject_key").using("btree", table.provider.asc().nullsLast().op("text_ops"), table.subject.asc().nullsLast().op("text_ops")),
 	uniqueIndex("AuthIdentity_userId_key").using("btree", table.userId.asc().nullsLast().op("text_ops")),
@@ -657,7 +657,7 @@ export const storedObject = pgTable("StoredObject", {
 	key: text().primaryKey().notNull(),
 	data: bytea("data").notNull(),
 	size: integer().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }).enableRLS();
 
 export const notification = pgTable("Notification", {
@@ -668,8 +668,8 @@ export const notification = pgTable("Notification", {
 	type: notificationType().notNull(),
 	postId: text(),
 	dedupeKey: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	readAt: timestamp({ precision: 3, mode: 'string' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	readAt: timestamp({ precision: 3, mode: 'date' }),
 	href: text(),
 	text: text(),
 }, (table) => [
@@ -704,8 +704,8 @@ export const mediaUpload = pgTable("MediaUpload", {
 	size: integer().notNull(),
 	parts: integer().notNull(),
 	received: integer().default(0).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("MediaUpload_expiresAt_idx").using("btree", table.expiresAt.asc().nullsLast().op("timestamp_ops")),
 	index("MediaUpload_workspaceId_ownerId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.ownerId.asc().nullsLast().op("text_ops")),
@@ -725,7 +725,7 @@ export const platformGrant = pgTable("PlatformGrant", {
 	workspaceId: text().notNull(),
 	userId: text().primaryKey().notNull(),
 	role: platformRole().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("PlatformGrant_workspaceId_userId_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -762,9 +762,9 @@ export const institution = pgTable("Institution", {
 	officialUserId: text(),
 	acceptsStaffRequests: boolean().default(true).notNull(),
 	acceptsEnrollmentClaims: boolean().default(true).notNull(),
-	verifiedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	verifiedAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("Institution_nameLower_trgm_idx").using("gin", table.nameLower.asc().nullsLast().op("gin_trgm_ops")),
 	uniqueIndex("Institution_workspaceId_officialUserId_key").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.officialUserId.asc().nullsLast().op("text_ops")),
@@ -805,14 +805,14 @@ export const institutionApplication = pgTable("InstitutionApplication", {
 	repEmail: text().default('').notNull(),
 	repPhone: text().default('').notNull(),
 	repAuthority: text().default('').notNull(),
-	acknowledgedAt: timestamp({ precision: 3, mode: 'string' }),
-	submittedAt: timestamp({ precision: 3, mode: 'string' }),
+	acknowledgedAt: timestamp({ precision: 3, mode: 'date' }),
+	submittedAt: timestamp({ precision: 3, mode: 'date' }),
 	reviewerId: text(),
 	reviewMessage: text().default('').notNull(),
-	decidedAt: timestamp({ precision: 3, mode: 'string' }),
+	decidedAt: timestamp({ precision: 3, mode: 'date' }),
 	institutionId: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("InstitutionApplication_workspaceId_applicantId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.applicantId.asc().nullsLast().op("text_ops")),
 	index("InstitutionApplication_workspaceId_status_submittedAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("timestamp_ops"), table.status.asc().nullsLast().op("timestamp_ops"), table.submittedAt.asc().nullsLast().op("enum_ops")),
@@ -842,7 +842,7 @@ export const verificationEvent = pgTable("VerificationEvent", {
 	action: text().notNull(),
 	note: text().default('').notNull(),
 	internal: boolean().default(false).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("VerificationEvent_workspaceId_applicationId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.applicationId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
 	index("VerificationEvent_workspaceId_institutionId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.institutionId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
@@ -875,7 +875,7 @@ export const privateFile = pgTable("PrivateFile", {
 	applicationId: text(),
 	guardianLinkId: text(),
 	resourceId: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("PrivateFile_resourceId_key").using("btree", table.resourceId.asc().nullsLast().op("text_ops")),
 	index("PrivateFile_workspaceId_applicationId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.applicationId.asc().nullsLast().op("text_ops")),
@@ -919,11 +919,11 @@ export const institutionMembership = pgTable("InstitutionMembership", {
 	invitedById: text(),
 	reviewedById: text(),
 	reviewNote: text().default('').notNull(),
-	startedAt: timestamp({ precision: 3, mode: 'string' }),
-	endedAt: timestamp({ precision: 3, mode: 'string' }),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	startedAt: timestamp({ precision: 3, mode: 'date' }),
+	endedAt: timestamp({ precision: 3, mode: 'date' }),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("InstitutionMembership_institutionId_status_idx").using("btree", table.institutionId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("text_ops")),
 	uniqueIndex("InstitutionMembership_institutionId_userId_key").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
@@ -953,7 +953,7 @@ export const academicYear = pgTable("AcademicYear", {
 	startsOn: date().notNull(),
 	endsOn: date().notNull(),
 	isCurrent: boolean().default(false).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("AcademicYear_institutionId_name_key").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.name.asc().nullsLast().op("text_ops")),
 	uniqueIndex("AcademicYear_one_current").using("btree", table.institutionId.asc().nullsLast().op("text_ops")).where(sql`"isCurrent"`),
@@ -1075,7 +1075,7 @@ export const classSection = pgTable("ClassSection", {
 	grade: text().notNull(),
 	section: text().notNull(),
 	status: classStatus().default('DRAFT').notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	uniqueIndex("ClassSection_yearId_grade_section_key").using("btree", table.yearId.asc().nullsLast().op("text_ops"), table.grade.asc().nullsLast().op("text_ops"), table.section.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1109,8 +1109,8 @@ export const teacherAssignment = pgTable("TeacherAssignment", {
 	kind: assignmentKind().notNull(),
 	subjectId: text(),
 	assignedById: text().notNull(),
-	startsAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	endedAt: timestamp({ precision: 3, mode: 'string' }),
+	startsAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	endedAt: timestamp({ precision: 3, mode: 'date' }),
 }, (table) => [
 	index("TeacherAssignment_institutionId_classId_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.classId.asc().nullsLast().op("text_ops")),
 	index("TeacherAssignment_membershipId_idx").using("btree", table.membershipId.asc().nullsLast().op("text_ops")),
@@ -1153,11 +1153,11 @@ export const studentRecord = pgTable("StudentRecord", {
 	birthDate: date(),
 	status: studentStatus().default('ACTIVE').notNull(),
 	userId: text(),
-	linkedAt: timestamp({ precision: 3, mode: 'string' }),
+	linkedAt: timestamp({ precision: 3, mode: 'date' }),
 	claimCodeHash: text(),
-	claimCodeExpiresAt: timestamp({ precision: 3, mode: 'string' }),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	claimCodeExpiresAt: timestamp({ precision: 3, mode: 'date' }),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	uniqueIndex("StudentRecord_claimCodeHash_key").using("btree", table.claimCodeHash.asc().nullsLast().op("text_ops")),
 	uniqueIndex("StudentRecord_institutionId_admissionNo_key").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.admissionNo.asc().nullsLast().op("text_ops")),
@@ -1187,8 +1187,8 @@ export const studentEnrollment = pgTable("StudentEnrollment", {
 	studentId: text().notNull(),
 	classId: text().notNull(),
 	rollNumber: text().default('').notNull(),
-	startedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	endedAt: timestamp({ precision: 3, mode: 'string' }),
+	startedAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	endedAt: timestamp({ precision: 3, mode: 'date' }),
 	endReason: text(),
 }, (table) => [
 	index("StudentEnrollment_institutionId_classId_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.classId.asc().nullsLast().op("text_ops")),
@@ -1235,8 +1235,8 @@ export const enrollmentClaim = pgTable("EnrollmentClaim", {
 	flagged: boolean().default(false).notNull(),
 	reviewedById: text(),
 	reviewMessage: text().default('').notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	index("EnrollmentClaim_institutionId_status_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	uniqueIndex("EnrollmentClaim_one_open").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")).where(sql`(status = ANY (ARRAY['PENDING'::"ClaimStatus", 'NEEDS_INFO'::"ClaimStatus"]))`),
@@ -1281,18 +1281,18 @@ export const guardianLink = pgTable("GuardianLink", {
 	phone: text().default('').notNull(),
 	email: text().default('').notNull(),
 	codeHash: text(),
-	codeExpiresAt: timestamp({ precision: 3, mode: 'string' }),
+	codeExpiresAt: timestamp({ precision: 3, mode: 'date' }),
 	requestedById: text().notNull(),
 	contactMethod: text(),
-	contactVerifiedAt: timestamp({ precision: 3, mode: 'string' }),
+	contactVerifiedAt: timestamp({ precision: 3, mode: 'date' }),
 	relationshipMethod: text(),
-	guardianConsentAt: timestamp({ precision: 3, mode: 'string' }),
-	studentConsentAt: timestamp({ precision: 3, mode: 'string' }),
+	guardianConsentAt: timestamp({ precision: 3, mode: 'date' }),
+	studentConsentAt: timestamp({ precision: 3, mode: 'date' }),
 	scopes: text().array(),
 	reviewedById: text(),
 	reviewMessage: text().default('').notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	updatedAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	updatedAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 }, (table) => [
 	uniqueIndex("GuardianLink_codeHash_key").using("btree", table.codeHash.asc().nullsLast().op("text_ops")),
 	index("GuardianLink_institutionId_status_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
@@ -1331,7 +1331,7 @@ export const consentEvent = pgTable("ConsentEvent", {
 	party: text().notNull(),
 	granted: boolean().notNull(),
 	version: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("ConsentEvent_guardianLinkId_idx").using("btree", table.guardianLinkId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1360,7 +1360,7 @@ export const institutionAnnouncement = pgTable("InstitutionAnnouncement", {
 	title: text().notNull(),
 	body: text().notNull(),
 	authorId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("InstitutionAnnouncement_classId_idx").using("btree", table.classId.asc().nullsLast().op("text_ops")),
 	index("InstitutionAnnouncement_institutionId_audience_createdAt_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.audience.asc().nullsLast().op("timestamp_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
@@ -1391,7 +1391,7 @@ export const classResource = pgTable("ClassResource", {
 	description: text().default('').notNull(),
 	url: text().default('').notNull(),
 	addedById: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("ClassResource_classId_createdAt_idx").using("btree", table.classId.asc().nullsLast().op("timestamp_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1425,7 +1425,7 @@ export const auditEvent = pgTable("AuditEvent", {
 	targetType: text().notNull(),
 	targetId: text().notNull(),
 	summary: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("AuditEvent_workspaceId_institutionId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.institutionId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1444,9 +1444,9 @@ export const appSession = pgTable("AppSession", {
 	codeHash: text(),
 	challenge: text(),
 	tokenHash: text(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	lastCheckedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	expiresAt: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	lastCheckedAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	expiresAt: timestamp({ precision: 3, mode: 'date' }).notNull(),
 	web: boolean().default(false).notNull(),
 }, (table) => [
 	uniqueIndex("AppSession_codeHash_key").using("btree", table.codeHash.asc().nullsLast().op("text_ops")),
@@ -1467,7 +1467,7 @@ export const appSession = pgTable("AppSession", {
 
 export const rateLimit = pgTable("RateLimit", {
 	key: text().notNull(),
-	windowStart: timestamp({ precision: 3, mode: 'string' }).notNull(),
+	windowStart: timestamp({ precision: 3, mode: 'date' }).notNull(),
 	count: integer().default(0).notNull(),
 }, (table) => [
 	index("RateLimit_windowStart_idx").using("btree", table.windowStart.asc().nullsLast().op("timestamp_ops")),
@@ -1574,7 +1574,7 @@ export const block = pgTable("Block", {
 	workspaceId: text().notNull(),
 	blockerId: text().notNull(),
 	blockedId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Block_workspaceId_blockedId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.blockedId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1599,7 +1599,7 @@ export const mute = pgTable("Mute", {
 	workspaceId: text().notNull(),
 	muterId: text().notNull(),
 	mutedId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1623,7 +1623,7 @@ export const like = pgTable("Like", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	postId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Like_workspaceId_postId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.postId.asc().nullsLast().op("text_ops")),
 	index("Like_workspaceId_userId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
@@ -1649,7 +1649,7 @@ export const repost = pgTable("Repost", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	postId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Repost_workspaceId_postId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.postId.asc().nullsLast().op("text_ops")),
 	index("Repost_workspaceId_userId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
@@ -1675,7 +1675,7 @@ export const bookmark = pgTable("Bookmark", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	postId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Bookmark_workspaceId_userId_createdAt_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1700,7 +1700,7 @@ export const listMember = pgTable("ListMember", {
 	workspaceId: text().notNull(),
 	listId: text().notNull(),
 	userId: text().notNull(),
-	addedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	addedAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("ListMember_workspaceId_userId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1725,7 +1725,7 @@ export const listSubscription = pgTable("ListSubscription", {
 	workspaceId: text().notNull(),
 	listId: text().notNull(),
 	userId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("ListSubscription_workspaceId_userId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.userId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1750,7 +1750,7 @@ export const listPin = pgTable("ListPin", {
 	workspaceId: text().notNull(),
 	listId: text().notNull(),
 	userId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1774,7 +1774,7 @@ export const topicFollow = pgTable("TopicFollow", {
 	workspaceId: text().notNull(),
 	topicId: text().notNull(),
 	userId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1822,7 +1822,7 @@ export const conversationMute = pgTable("ConversationMute", {
 	workspaceId: text().notNull(),
 	userId: text().notNull(),
 	rootPostId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1846,7 +1846,7 @@ export const idempotencyRecord = pgTable("IdempotencyRecord", {
 	workspaceId: text().notNull(),
 	key: text().notNull(),
 	resultId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1861,7 +1861,7 @@ export const follow = pgTable("Follow", {
 	followerId: text().notNull(),
 	followeeId: text().notNull(),
 	notify: boolean().default(false).notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("Follow_workspaceId_followeeId_idx").using("btree", table.workspaceId.asc().nullsLast().op("text_ops"), table.followeeId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1887,7 +1887,7 @@ export const pollVote = pgTable("PollVote", {
 	pollId: text().notNull(),
 	userId: text().notNull(),
 	optionId: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("PollVote_optionId_idx").using("btree", table.optionId.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1918,7 +1918,7 @@ export const messageReaction = pgTable("MessageReaction", {
 	messageId: text().notNull(),
 	userId: text().notNull(),
 	emoji: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.workspaceId],
@@ -1944,7 +1944,7 @@ export const institutionRoleGrant = pgTable("InstitutionRoleGrant", {
 	membershipId: text().notNull(),
 	role: text().notNull(),
 	grantedById: text().notNull(),
-	createdAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	createdAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("InstitutionRoleGrant_institutionId_role_idx").using("btree", table.institutionId.asc().nullsLast().op("text_ops"), table.role.asc().nullsLast().op("text_ops")),
 	foreignKey({
@@ -1971,10 +1971,10 @@ export const participant = pgTable("Participant", {
 	userId: text().notNull(),
 	role: participantRole().default('MEMBER').notNull(),
 	status: participantStatus().default('ACCEPTED').notNull(),
-	joinedAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
-	leftAt: timestamp({ precision: 3, mode: 'string' }),
-	hiddenBefore: timestamp({ precision: 3, mode: 'string' }),
-	lastReadAt: timestamp({ precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	joinedAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	leftAt: timestamp({ precision: 3, mode: 'date' }),
+	hiddenBefore: timestamp({ precision: 3, mode: 'date' }),
+	lastReadAt: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	muted: boolean().default(false).notNull(),
 	draft: text().default('').notNull(),
 }, (table) => [

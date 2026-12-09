@@ -16,8 +16,8 @@ import { ROLE_KEYS } from "../../src/institutions/roles";
 
 export const WS = "ws_live";
 export const WS2 = "ws_other";
-const now = "2026-12-08 10:00:00";
-const future = "2099-01-01 00:00:00";
+const now = new Date("2026-12-08T10:00:00Z");
+const future = new Date("2099-01-01T00:00:00Z");
 
 export const CLAIM_CODE_HASH = "claimhash-s-a2";
 export const GUARDIAN_CODE_HASH = "guardianhash-g-invite";

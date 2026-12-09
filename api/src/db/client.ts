@@ -4,7 +4,10 @@
  */
 import type { Pool } from "pg";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import * as schema from "./schema";
+import * as tables from "./schema";
+import * as relations from "./relations";
+
+const schema = { ...tables, ...relations };
 
 export type Db = NodePgDatabase<typeof schema>;
 
