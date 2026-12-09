@@ -44,3 +44,10 @@ allowBuilds:
   core-js: false
   # Checks that its native binary for this platform is installed (used by tsx in api/ dev mode).
   esbuild: true
+
+# Versions forced for security fixes. Each says why; remove it once the package that pulls the old
+# version updates by itself.
+overrides:
+  # drizzle-kit's TypeScript loader pulls esbuild 0.18, which has a development-server advisory
+  # (GHSA-67mh-4wv8-2f99). Use the esbuild drizzle-kit itself already uses.
+  "@esbuild-kit/core-utils>esbuild": 0.25.12

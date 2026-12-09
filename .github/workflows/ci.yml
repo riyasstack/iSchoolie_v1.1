@@ -174,11 +174,12 @@ jobs:
           zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git /repo --redact --no-banner --exit-code 1
 
-      - name: OSV-Scanner (known vulnerabilities in app/, api/, shared/ packages)
+      - name: OSV-Scanner (known vulnerabilities in app/, api/, shared/ packages; reviewed exceptions in osv-scanner.toml)
         if: ${{ !cancelled() }}
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
           scan-args: |-
+            --config=osv-scanner.toml
             --lockfile=pnpm-lock.yaml
 
       - name: OSV-Scanner (web/, report only until it retires)
@@ -189,15 +190,34 @@ jobs:
           scan-args: |-
             --lockfile=web/package-lock.json
 
+      # Findings also become annotations on the run (one per rule, listing every place), so they
+      # can be read on GitHub without access to the logs.
       - name: Semgrep CE (app/, api/, shared/, scripts/, docker/)
         if: ${{ !cancelled() }}
-        run: >-
-          docker run --rm -v "$PWD:/src" -w /src
-          semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
-          semgrep scan --config p/default --config p/typescript --config p/nodejs --config p/secrets
-          --metrics=off --error --disable-version-check
-          --exclude node_modules --exclude dist --exclude test
-          app api shared scripts docker
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062 \
+            semgrep scan --config p/default --config p/typescript --config p/nodejs --config p/secrets \
+            --metrics=off --disable-version-check \
+            --exclude node_modules --exclude dist --exclude test \
+            --json --output semgrep.json \
+            app api shared scripts docker
+          node -e '
+            const r = require("./semgrep.json");
+            const rules = new Map();
+            for (const f of r.results) {
+              if (!rules.has(f.check_id)) rules.set(f.check_id, { message: f.extra.message, places: [] });
+              rules.get(f.check_id).places.push(`${f.path}:${f.start.line}`);
+            }
+            for (const [rule, v] of rules) {
+              const [file, line] = v.places[0].split(":");
+              const msg = `${v.places.length} place(s): ${v.places.join(" ")} | ${v.message}`.replace(/\s+/g, " ").slice(0, 1500);
+              console.log(`::error file=${file},line=${line},title=${rule}::${msg}`);
+            }
+            for (const e of r.errors ?? []) console.log(`::warning title=Semgrep could not scan something::${JSON.stringify(e.message ?? e.type).slice(0, 500)}`);
+            console.log(`${r.results.length} finding(s) from ${rules.size} rule(s)`);
+            process.exit(r.results.length ? 1 : 0);
+          '
 
       - name: Trivy (vulnerabilities, secrets and misconfiguration; web/ excluded)
         if: ${{ !cancelled() }}
