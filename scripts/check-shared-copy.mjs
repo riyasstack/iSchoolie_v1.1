@@ -19,9 +19,15 @@ const read = (path) =>
     .filter((line) => !/^\s*\/\/ nosemgrep: \S+ -- .+$/.test(line))
     .join("\n");
 
+// Files copied from elsewhere in web/src: shared/src name → web/src path, and the one import that differs.
+const elsewhere = { "schemas.ts": { path: join(root, "web", "src", "lib", "schemas.ts"), from: '"../shared/text"', to: '"./text"' } };
+
 const a = files(oldDir);
-const b = files(newDir);
+const b = files(newDir).filter((f) => !(f in elsewhere));
 const problems = [];
+for (const [f, src] of Object.entries(elsewhere)) {
+  if (read(src.path).split(src.from).join(src.to) !== read(join(newDir, f))) problems.push(`different: ${f} (copy of web/src/lib/${f})`);
+}
 for (const f of new Set([...a, ...b])) {
   if (!a.includes(f)) problems.push(`only in shared/src: ${f}`);
   else if (!b.includes(f)) problems.push(`only in web/src/shared: ${f}`);
@@ -34,4 +40,4 @@ if (problems.length) {
   console.error("Make the same change in both places.");
   process.exit(1);
 }
-console.log(`shared/src matches web/src/shared (${a.length} files).`);
+console.log(`shared/src matches web/src (${a.length + Object.keys(elsewhere).length} files).`);
