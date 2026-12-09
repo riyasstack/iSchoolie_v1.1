@@ -133,6 +133,11 @@ jobs:
       - name: Apply the migrations (as the owner role)
         run: pnpm --filter @ischoolie/api db:migrate
 
+      - name: Create the live workspace (as the owner role; a second run changes nothing)
+        run: |
+          pnpm --filter @ischoolie/api db:bootstrap
+          pnpm --filter @ischoolie/api db:bootstrap
+
       - name: Roles, row-level security, schema parity and Valkey (all api tests, real services)
         run: |
           set -a; . ./.env; set +a
@@ -141,12 +146,20 @@ jobs:
           pnpm --filter @ischoolie/shared build
           pnpm --filter @ischoolie/api exec vitest run
 
-      - name: The API starts and reports healthy
+      - name: The API starts, reports healthy and starts a sign-in
         run: |
           pnpm --filter @ischoolie/api build
+          # Stand-ins for the WorkOS staging values a developer pastes in (nothing here calls WorkOS).
+          sed -i 's/^WORKOS_CLIENT_ID=.*/WORKOS_CLIENT_ID=client_ci_only/; s/^WORKOS_API_KEY=.*/WORKOS_API_KEY=sk_test_ci/' .env
           node --env-file=.env api/dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/v1/health; then echo; exit 0; fi
+            if curl -fsS http://127.0.0.1:3000/v1/health; then
+              echo
+              curl -fsS http://127.0.0.1:3000/v1/session | grep -q '"viewer":"guest"'
+              curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:3000/v1/auth/login | grep -q '^302 https://api.workos.com/'
+              echo "sign-in starts"
+              exit 0
+            fi
             sleep 1
           done
           cat "$RUNNER_TEMP/api.log"

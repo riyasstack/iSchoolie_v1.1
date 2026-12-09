@@ -32,7 +32,9 @@ These settings end with the transaction. A query made outside `withActor` sees n
 A few things happen before someone is known or connected. Each one opens exactly one door:
 
 - **Signing in:** the server shows the identity row of the WorkOS account it has just verified.
-- **App sessions:** the server shows the session whose token (or one-time code) the app sent.
+- **Sessions (web and app):** the server shows the session whose token (or one-time app code)
+  was sent, and creates sessions only for the WorkOS account it has just verified.
+- **A consent code:** a parent or guardian typing a young person's code sees that one request.
 - **A guardian's invitation code:** the server shows that one invitation and its student.
 - **A student's enrollment code:** used up by one database function, `rls.use_enrollment_code`.
   It clears the code and returns only which record and class it was for. The student never reads
@@ -87,6 +89,14 @@ A few things happen before someone is known or connected. Each one opens exactly
 - You can't change the flags iSchoolie sets on your profile (suspended, team badge), or create a
   profile that already has them.
 
+**Accounts** (Phase 3, `api/drizzle/0003_accounts_security.sql`)
+- You see only your own sessions and your own date of birth. A session can't be moved to
+  another account, and is linked to a profile once, by the person creating it.
+- Consent codes are visible to the young person who made them, and to whoever types one.
+- Consent history is visible to the young person and to the parent or guardian it names. Only
+  someone 18 or older (by their own date of birth) grants it, with a valid code, and never for
+  themself; only the person who granted it withdraws it.
+
 **History can't be rewritten.** Audit, consent and verification history can only be added to.
 `UPDATE`, `DELETE` and `TRUNCATE` are refused for every role, the superuser included. So an
 institution, guardian link or workspace that has history can't be deleted either. (What a
@@ -98,7 +108,7 @@ deletion request under DPDP does with this history is a Phase 8 question for a l
 |---|---|
 | The tables (generated from the old app's migrations, then checked) | `api/src/db/schema.ts` |
 | Today's tables, exactly as the old app built them | `api/drizzle/0000_baseline.sql` |
-| Every rule above | `api/drizzle/0001_row_level_security.sql` |
+| Every rule above | `api/drizzle/0001_row_level_security.sql`, `0003_accounts_security.sql` |
 | Who is asking (`withActor`) | `api/src/db/tx.ts` |
 | Running migrations (owner role only) | `api/src/db/migrate.ts` |
 | Database roles | `docker/postgres/roles.sql`, `docker/postgres/database.sql` |

@@ -1,12 +1,18 @@
 # iSchoolie server (api/)
 
 The new server, built with NestJS. It will take over from the old website's server (`web/`)
-group by group (see [docs/MIGRATION_PLAN.md](../docs/MIGRATION_PLAN.md)). So far it has one
-address:
+group by group (see [docs/MIGRATION_PLAN.md](../docs/MIGRATION_PLAN.md)). Its addresses so far:
 
-| Address | What it tells you |
+| Address | What it does |
 |---|---|
 | `GET /v1/health` | `200` with `{"status":"ok","checks":{"database":"ok","valkey":"ok"}}`, or `503` naming what's down. Nothing else: no versions, settings or error details. |
+| `GET /v1/auth/login`, `GET /v1/auth/app`, `GET /v1/auth/callback`, `POST /v1/auth/app/token`, `POST /v1/auth/logout` | Signing in and out (web and app) |
+| `GET /v1/session` | Who you are, and what stage you're at |
+| `GET /v1/onboarding`, `GET /v1/onboarding/handle`, `POST /v1/onboarding` | Creating your profile |
+| `POST /v1/account/age` | Older profiles enter a date of birth |
+| `GET /v1/consent`, `POST /v1/consent/code`, `POST /v1/consent/accept`, `POST /v1/consent/withdraw` | Parent or guardian consent for 13-17 year olds |
+
+How sign-in, sessions, ages and consent work: [docs/AUTH.md](../docs/AUTH.md).
 
 ## Run it
 
@@ -49,8 +55,15 @@ The server stops with a clear message (never showing a password) when:
 | `DATABASE_OWNER_ROLE` | `ischoolie_owner` | The role the server must never be |
 | `VALKEY_URL` | `redis://default:…@127.0.0.1:6379` | Password required |
 | `CORS_ORIGINS` | `https://app.ischoolie.in,https://admin.ischoolie.in` | Exact addresses, comma-separated |
+| `WORKOS_CLIENT_ID`, `WORKOS_API_KEY` | from the WorkOS dashboard | Staging values locally; production refuses a staging (`sk_test_`) key |
+| `WORKOS_REDIRECT_URI` | `https://api.ischoolie.in/v1/auth/callback` | This API's callback; also listed in the WorkOS dashboard |
+| `WEB_APP_URL` | `https://app.ischoolie.in` | Where web sign-ins land; must be in `CORS_ORIGINS` |
+| `APP_REDIRECT_URIS` | `ischoolie://auth` | The only addresses an app sign-in returns to (exact match) |
+| `TRUST_CLOUDFLARE` | `false` | `true` only behind Cloudflare: rate limits then use `CF-Connecting-IP` |
 
-`pnpm setup` fills all of them in for local development.
+`pnpm setup` fills all of them in for local development, except the two WorkOS values, which you
+copy from the WorkOS dashboard (Staging > API Keys). If your `.env` is older than Phase 3, add
+the sign-in lines from `scripts/setup-local.mjs` to it by hand (setup never overwrites it).
 
 ## The database
 
@@ -58,6 +71,8 @@ The tables are defined in `src/db/schema.ts` and built by the migrations in `dri
 
 - `0000_baseline.sql`: today's tables, exactly as the old app built them
 - `0001_row_level_security.sql`: who may see and change which rows
+- `0002_accounts_and_sessions.sql`, `0003_accounts_security.sql`: sessions, dates of birth and
+  guardian consent (Phase 3), with their row-level security
 
 How the database protects data is explained in plain words in
 [docs/DATABASE_SECURITY.md](../docs/DATABASE_SECURITY.md).
@@ -65,6 +80,7 @@ How the database protects data is explained in plain words in
 | Task | Command |
 |---|---|
 | Bring a database up to date (runs as the owner role, never as the app) | `pnpm --filter @ischoolie/api db:migrate` |
+| Once, on an empty database: create the live workspace (changes nothing if there is one) | `pnpm --filter @ischoolie/api db:bootstrap` |
 | Change a table: edit `src/db/schema.ts`, then | `pnpm --filter @ischoolie/api db:generate --name=<what-changed>` |
 | Check the schema and the migrations agree (CI does this) | `pnpm --filter @ischoolie/api db:check` |
 
@@ -87,12 +103,15 @@ These run anywhere:
 - `test/zod.pipe.test.ts`
 - `test/valkey.test.ts`
 - `test/roles.test.ts`
+- `test/auth-units.test.ts`: ages, tokens and codes, cookies, client address, rate limits
 
 These need a real PostgreSQL 17 (and Valkey) and run when the variables below are set. CI sets
 them; locally they need `pnpm db:up`.
 - `test/integration.test.ts`: database roles, Valkey, refusing to start as the owner
 - `test/rls.test.ts`: row-level security; each run builds and drops a scratch database
 - `test/schema-parity.test.ts`: the new migrations build exactly the old tables
+- `test/auth.test.ts`: every sign-in, session, onboarding, age and consent route, including one
+  person not reaching another's data (WorkOS is faked)
 
 ```powershell
 $env:TEST_DATABASE_URL = "<DATABASE_URL from .env>"
@@ -106,7 +125,7 @@ pnpm --filter @ischoolie/api test
 
 | Path | What |
 |---|---|
-| `src/main.ts` | Startup: settings, database role check, Valkey, listen |
+| `src/main.ts` | Startup: settings, database role check, Valkey, live workspace, listen |
 | `src/app.ts` | Security headers, CORS, cross-site protection, body limit, `/v1` |
 | `src/config/env.ts` | Settings and their checks |
 | `src/infra/database.ts` | PostgreSQL pool and the role check |
@@ -116,4 +135,7 @@ pnpm --filter @ischoolie/api test
 | `src/db/tx.ts` | `withActor`: every query runs as one person, in one transaction |
 | `src/db/migrate.ts` | Applies migrations, as the owner role only |
 | `src/institutions/roles.ts` | Permissions and role templates (same as the website's) |
+| `src/auth/` | Sign-in routes, sessions, who's asking (`viewer.ts`), WorkOS, cookies, rate limits |
+| `src/accounts/` | Onboarding, date of birth, guardian consent |
+| `src/db/bootstrap.ts` | Creates the live workspace on an empty database |
 | `drizzle/` | Migrations |
