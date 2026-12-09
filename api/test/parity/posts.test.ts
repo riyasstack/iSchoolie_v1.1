@@ -36,7 +36,7 @@ describe.skipIf(!parityEnabled)("parity: posts", () => {
 
   const same = async (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) => {
     const c = await p.same(method, path, body);
-    expect(c.new).toEqual(c.old);
+    expect(c.new, `${method} ${path}`).toEqual(c.old);
     return c;
   };
 

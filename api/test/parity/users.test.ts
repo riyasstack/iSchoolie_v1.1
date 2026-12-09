@@ -10,7 +10,7 @@ describe.skipIf(!parityEnabled)("parity: people", () => {
   afterAll(() => p.stop());
   const same = async (method: M, path: string, body?: unknown) => {
     const c = await p.same(method, path, body);
-    expect(c.new).toEqual(c.old);
+    expect(c.new, `${method} ${path}`).toEqual(c.old);
   };
 
   const HANDLES = ["maya_learns", "jordan_private", "riley_locked", "suspended_acct", "spam_bot_99", "nobody_here", "MAYA_LEARNS"];

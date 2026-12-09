@@ -12,6 +12,7 @@ import { AuthController } from "./auth/auth.controller";
 import { CoreRoutes } from "./social/routes/core.controller";
 import { PostRoutes } from "./social/routes/posts.controller";
 import { UserRoutes } from "./social/routes/users.controller";
+import { MessageRoutes, SearchRoutes } from "./social/routes/search-messages.controller";
 import { Runner } from "./social/scope";
 import { RateLimiter } from "./auth/rate-limit";
 import { SessionService } from "./auth/sessions.service";
@@ -52,7 +53,7 @@ export interface AccountsDeps {
 
 function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | "providers"> {
   return {
-    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes],
+    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes],
     providers: [
       { provide: AUTH_CONFIG, useValue: deps.auth },
       { provide: DB, useValue: deps.db },

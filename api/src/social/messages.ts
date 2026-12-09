@@ -109,7 +109,12 @@ export async function conversationDTO(s: Scope, conversationId: string): Promise
   const ws = s.ctx.workspace.id;
   const me = await membership(s, conversationId);
   const conv = me.conversation;
-  const parts = await s.tx.query.participant.findMany({ where: eq(t.participant.conversationId, conversationId), with: { user: userCard } });
+  // The old API listed people in storage order; the admin first, then by joining, is the same in practice and stable.
+  const parts = await s.tx.query.participant.findMany({
+    where: eq(t.participant.conversationId, conversationId),
+    with: { user: userCard },
+    orderBy: [sql`${t.participant.role} = 'ADMIN' DESC`, asc(t.participant.joinedAt), asc(t.participant.userId)],
+  });
   const hiddenIds = await hiddenIn(s, conversationId);
   const lower = lowerBound(me, conv.kind);
   const last = await s.tx.query.message.findFirst({
@@ -437,8 +442,8 @@ export async function leaveConversation(s: Scope, conversationId: string) {
   const me = await membership(s, conversationId);
   if (me.conversation.kind === "GROUP") {
     await s.tx.insert(t.message).values(systemMessage(s, conversationId, "left the group"));
-    await s.tx.update(t.participant).set({ leftAt: new Date() }).where(myRow(s, conversationId));
-    // Hand admin to the longest-standing remaining member if the admin leaves.
+    // Hand admin to the longest-standing remaining member if the admin leaves: before leaving,
+    // while the database still counts this person as in the group.
     if (me.role === "ADMIN") {
       const [next] = await s.tx
         .select({ userId: t.participant.userId })
@@ -448,6 +453,7 @@ export async function leaveConversation(s: Scope, conversationId: string) {
         .limit(1);
       if (next) await s.tx.update(t.participant).set({ role: "ADMIN" }).where(and(eq(t.participant.conversationId, conversationId), eq(t.participant.userId, next.userId)));
     }
+    await s.tx.update(t.participant).set({ leftAt: new Date() }).where(myRow(s, conversationId));
     await announce(s, conversationId, "message");
   } else {
     await s.tx.update(t.participant).set({ hiddenBefore: new Date() }).where(myRow(s, conversationId));
@@ -516,6 +522,8 @@ export async function searchRecipients(s: Scope, q: string) {
     ),
     columns: { ...userColumns, dmPolicy: true },
     with: userWith,
+    // The old API took any 20 (no order); the first 20 by username are stable.
+    orderBy: [asc(t.user.handleLower)],
     limit: 20,
   });
   return users

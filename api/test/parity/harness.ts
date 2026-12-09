@@ -270,6 +270,8 @@ export class Parity {
         const oo = o.replace(/\/api\//g, "/v1/");
         if (oo === n) return [oo, n];
         if (isRecentIso(oo) && isRecentIso(n) && Math.abs(Date.parse(oo) - Date.parse(n)) < 60_000) return ["<now>", "<now>"];
+        // System messages' random client keys.
+        if (/^sys-[0-9a-f]{32}$/.test(oo) && /^sys-[0-9a-f]{32}$/.test(n)) return ["<sys>", "<sys>"];
         // Keys made of parts ("REPLY:<id>", "r:<user>:<post>"): pair part by part.
         const po = oo.split(":");
         const pn = n.split(":");
@@ -294,6 +296,12 @@ export class Parity {
           }
         }
         return [oo, n];
+      }
+      // Lists the old API returned in no defined order: compare them sorted.
+      if (UNORDERED.has(key) && Array.isArray(o) && Array.isArray(n)) {
+        const key = (x: unknown) => String((x as { id?: string; userId?: string }).id ?? (x as { userId?: string }).userId);
+        const byId = (a: unknown[]) => [...a].sort((x, y) => key(x).localeCompare(key(y)));
+        return pair(byId(o), byId(n), "");
       }
       if (Array.isArray(o) && Array.isArray(n)) {
         const len = Math.max(o.length, n.length);
@@ -334,6 +342,9 @@ function cursorJson(s: string): object | null {
     return null;
   }
 }
+
+/** Arrays (by key) whose order the old API never defined. */
+const UNORDERED = new Set(["participants", "readBy"]);
 
 const isRecentIso = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s) && Math.abs(Date.now() - Date.parse(s)) < 30 * 86400_000;
 /** Old ids are cuids or 32-hex; new ones are UUIDs. */
