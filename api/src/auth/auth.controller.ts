@@ -14,7 +14,6 @@ import type { Request, Response } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { AUTH_CONFIG } from "../app.tokens";
-import { ADULT_AGE } from "../accounts/age";
 import { ApiError, invalid } from "../common/api-error";
 import { ZodPipe } from "../common/zod.pipe";
 import type { AuthConfig } from "../config/env";
@@ -24,7 +23,8 @@ import { RateLimiter } from "./rate-limit";
 import { SessionService } from "./sessions.service";
 import { STORE, type KeyValueStore } from "./store";
 import { hashToken, isPkceChallenge, isPkceVerifier, newToken, pkceChallenge } from "./tokens";
-import { presentedToken, ViewerService } from "./viewer";
+import { presentedToken } from "./viewer";
+import { Allow } from "./access";
 import { WORKOS, type WorkosPort } from "./workos";
 
 const SIGN_IN_SECONDS = 600;
@@ -65,6 +65,7 @@ function sameText(a: string, b: string): boolean {
 }
 
 @Controller("auth")
+@Allow("public")
 export class AuthController {
   constructor(
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
@@ -153,7 +154,7 @@ export class AuthController {
     await this.limits.check("appToken", this.ip(req));
     res.setHeader("Cache-Control", "no-store");
     const token = await this.sessions.exchangeAppCode(body.code, body.verifier);
-    if (!token) throw new ApiError(400, "INVALID_CODE", "That sign-in has expired. Sign in again.");
+    if (!token) throw new ApiError("INVALID_CODE", "That sign-in has expired. Sign in again.");
     return { token };
   }
 
@@ -166,22 +167,5 @@ export class AuthController {
     const ended = presented ? await this.sessions.revoke(presented.token) : null;
     const logoutUrl = ended?.workosSessionId ? this.workos.logoutUrl(ended.workosSessionId, this.config.webAppUrl) : null;
     return { logoutUrl };
-  }
-}
-
-/** GET /v1/session: who you are and what stage you're at (the apps pick their screen from it). */
-@Controller("session")
-export class SessionController {
-  constructor(@Inject(ViewerService) private readonly viewers: ViewerService) {}
-
-  @Get()
-  async get(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    res.setHeader("Cache-Control", "no-store");
-    const v = await this.viewers.resolve(req);
-    if (v.kind === "guest") return { viewer: "guest" as const };
-    const account = { email: v.session.email, emailVerified: v.session.emailVerified };
-    if (v.kind === "onboarding") return { viewer: v.kind, account, profile: null };
-    const { id, handle, displayName, age } = v.profile;
-    return { viewer: v.kind, account, profile: { id, handle, displayName, minor: age !== null && age < ADULT_AGE } };
   }
 }

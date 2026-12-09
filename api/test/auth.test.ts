@@ -146,7 +146,7 @@ async function appCode(a: WorkosAccount) {
 async function appSignIn(a: WorkosAccount) {
   const { code, verifier, ip } = await appCode(a);
   const res = await http().post("/v1/auth/app/token").set("cf-connecting-ip", ip).send({ code, verifier }).expect(200);
-  return { authorization: `Bearer ${res.body.token}`, token: res.body.token as string };
+  return { authorization: `Bearer ${res.body.data.token}`, token: res.body.data.token as string };
 }
 
 type Creds = { cookie: string } | { authorization: string };
@@ -159,17 +159,17 @@ const newHandle = () => `user_${Date.now().toString(36).slice(-5)}${handleCounte
 async function member(birthDate = yearsAgo(30), a = account()) {
   const creds = await webSignIn(a);
   const handle = newHandle();
-  await as(creds, http().post("/v1/onboarding")).send({ handle, displayName: "Some One", birthDate }).expect(201);
+  await as(creds, http().post("/v1/onboarding")).send({ handle, displayName: "Some One", birthDate }).expect(200);
   const s = await session(creds).expect(200);
-  return { ...creds, account: a, handle, id: s.body.profile.id as string };
+  return { ...creds, account: a, handle, id: s.body.data.actor.id as string };
 }
 
 /** A locked 15-year-old and an adult; the adult consents with the child's code. */
 async function consentedChild() {
   const child = await member(yearsAgo(15));
   const parent = await member(yearsAgo(40));
-  const { body } = await as(child, http().post("/v1/consent/code")).expect(201);
-  await as(parent, http().post("/v1/consent/accept")).send({ code: body.code, relationship: "parent" }).expect(200);
+  const { body } = await as(child, http().post("/v1/consent/code")).expect(200);
+  await as(parent, http().post("/v1/consent/accept")).send({ code: body.data.code, relationship: "parent" }).expect(200);
   return { child, parent };
 }
 
@@ -230,7 +230,7 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const ip = newIp();
       for (let i = 0; i < 30; i++) await http().get("/v1/auth/login").set("cf-connecting-ip", ip).expect(302);
       const res = await http().get("/v1/auth/login").set("cf-connecting-ip", ip).expect(429);
-      expect(res.body.code).toBe("RATE_LIMITED");
+      expect(res.body.error.code).toBe("RATE_LIMITED");
       await http().get("/v1/auth/login").set("cf-connecting-ip", newIp()).expect(302);
     });
   });
@@ -341,12 +341,12 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     it("swaps the one-time code for a token only with the app's own PKCE verifier, once", async () => {
       const { code, verifier, ip } = await appCode(account());
       const wrong = await http().post("/v1/auth/app/token").set("cf-connecting-ip", ip).send({ code, verifier: newToken() }).expect(400);
-      expect(wrong.body.code).toBe("INVALID_CODE");
+      expect(wrong.body.error.code).toBe("INVALID_CODE");
       const ok = await http().post("/v1/auth/app/token").set("cf-connecting-ip", ip).send({ code, verifier }).expect(200);
-      expect(ok.body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(ok.headers["cache-control"]).toBe("no-store");
+      expect(ok.body.data.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(ok.headers["cache-control"]).toBe("private, no-store");
       await http().post("/v1/auth/app/token").set("cf-connecting-ip", ip).send({ code, verifier }).expect(400);
-      await session({ authorization: `Bearer ${ok.body.token}` }).expect(200);
+      await session({ authorization: `Bearer ${ok.body.data.token}` }).expect(200);
     });
 
     it("expires the code after 5 minutes", async () => {
@@ -370,9 +370,9 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
   // ------------------------------------------------------------------ GET /v1/session
   describe("GET /v1/session", () => {
     it("says guest without a session, and 401 for a token that isn't one", async () => {
-      expect((await http().get("/v1/session").expect(200)).body).toEqual({ viewer: "guest" });
+      expect((await http().get("/v1/session").expect(200)).body.data).toMatchObject({ viewer: "guest", account: null, actor: { id: "guest", displayName: "Guest" } });
       const res = await http().get("/v1/session").set("cookie", `__Host-isc_session=${newToken()}`).expect(401);
-      expect(res.body.code).toBe("SESSION_ENDED");
+      expect(res.body.error.code).toBe("SESSION_EXPIRED");
       await http().get("/v1/session").set("authorization", `Bearer ${newToken()}`).expect(401);
     });
 
@@ -380,8 +380,8 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const a = account();
       const web = await webSignIn(a);
       const res = await session(web).expect(200);
-      expect(res.body).toEqual({ viewer: "onboarding", account: { email: a.email, emailVerified: true }, profile: null });
-      expect(res.headers["cache-control"]).toBe("no-store");
+      expect(res.body.data).toMatchObject({ viewer: "onboarding", account: { email: a.email, emailVerified: true }, actor: { displayName: "New account" } });
+      expect(res.headers["cache-control"]).toBe("private, no-store");
     });
 
     it("accepts each token only as its own kind (web cookie, app bearer)", async () => {
@@ -442,7 +442,7 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const app = await appSignIn(m.account);
       await superPool.query('UPDATE "User" SET suspended = true WHERE id = $1', [m.id]);
       const res = await session(m).expect(403);
-      expect(res.body.code).toBe("ACCOUNT_SUSPENDED");
+      expect(res.body.error.code).toBe("ACCOUNT_SUSPENDED");
       const left = await superPool.query('SELECT 1 FROM "ApiSession" WHERE "userId" = $1', [m.id]);
       expect(left.rowCount).toBe(0);
       await session(app).expect(401);
@@ -455,7 +455,7 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const a = account();
       const web = await webSignIn(a);
       const res = await as(web, http().post("/v1/auth/logout")).expect(200);
-      expect(res.body.logoutUrl).toBe(`https://auth.workos.test/logout?session_id=${a.sessionId}&return_to=${encodeURIComponent(WEB)}`);
+      expect(res.body.data.logoutUrl).toBe(`https://auth.workos.test/logout?session_id=${a.sessionId}&return_to=${encodeURIComponent(WEB)}`);
       expect(cookiesOf(res)["__Host-isc_session"]).toMatch(/Expires=Thu, 01 Jan 1970/);
       await session(web).expect(401);
     });
@@ -473,7 +473,7 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     });
 
     it("answers without a session too", async () => {
-      expect((await http().post("/v1/auth/logout").expect(200)).body).toEqual({ logoutUrl: null });
+      expect((await http().post("/v1/auth/logout").expect(200)).body.data).toEqual({ logoutUrl: null });
     });
   });
 
@@ -484,13 +484,13 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const m = await member();
       await as(m, http().get("/v1/onboarding")).expect(403);
       const web = await webSignIn(account({ name: "Asha Rao" }));
-      expect((await as(web, http().get("/v1/onboarding")).expect(200)).body.suggestion).toEqual({ displayName: "Asha Rao", handle: "" });
+      expect((await as(web, http().get("/v1/onboarding")).expect(200)).body.data.suggestion).toEqual({ displayName: "Asha Rao", handle: "" });
     });
 
     it("checks usernames with the shared rules, ignoring case for taken ones", async () => {
       const m = await member();
       const web = await webSignIn(account());
-      const check = async (handle: string) => (await as(web, http().get(`/v1/onboarding/handle?handle=${encodeURIComponent(handle)}`)).expect(200)).body;
+      const check = async (handle: string) => (await as(web, http().get(`/v1/onboarding/handle?handle=${encodeURIComponent(handle)}`)).expect(200)).body.data;
       expect(await check("ab")).toEqual({ available: false, reason: "Use 4–15 letters, numbers, or underscores." });
       expect(await check("settings")).toEqual({ available: false, reason: "That username is reserved." });
       expect(await check(m.handle.toUpperCase())).toEqual({ available: false, reason: "That username has been taken." });
@@ -505,16 +505,16 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const a = account();
       const web = await webSignIn(a);
       const input = body();
-      const res = await as(web, http().post("/v1/onboarding")).send(input).expect(201);
-      expect(res.body).toEqual({ handle: input.handle });
-      const s = (await session(web).expect(200)).body;
-      expect(s).toMatchObject({ viewer: "member", profile: { handle: input.handle, displayName: "New Person", minor: false } });
+      const res = await as(web, http().post("/v1/onboarding")).send(input).expect(200);
+      expect(res.body.data).toEqual({ handle: input.handle });
+      const s = (await session(web).expect(200)).body.data;
+      expect(s).toMatchObject({ viewer: "member", actor: { handle: input.handle, displayName: "New Person" } });
       const rows = await superPool.query(
         `SELECT u."isSeedActor", p."birthDate"::text AS birth, i.provider, s."userId" = u.id AS linked
            FROM "User" u JOIN "AccountPrivate" p ON p."userId" = u.id JOIN "AuthIdentity" i ON i."userId" = u.id
            JOIN "Preferences" pr ON pr."userId" = u.id JOIN "ApiSession" s ON s."tokenHash" = $2
           WHERE u.id = $1`,
-        [s.profile.id, hashToken(web.token)],
+        [s.actor.id, hashToken(web.token)],
       );
       expect(rows.rows).toEqual([{ isSeedActor: false, birth: input.birthDate, provider: "workos", linked: true }]);
     });
@@ -523,30 +523,30 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const a = account();
       const app = await appSignIn(a);
       const web = await webSignIn(a);
-      await as(web, http().post("/v1/onboarding")).send(body()).expect(201);
-      expect((await session(app).expect(200)).body.viewer).toBe("member");
+      await as(web, http().post("/v1/onboarding")).send(body()).expect(200);
+      expect((await session(app).expect(200)).body.data.viewer).toBe("member");
     });
 
     it("refuses under 13 and stores nothing", async () => {
       const a = account();
       const web = await webSignIn(a);
       const res = await as(web, http().post("/v1/onboarding")).send(body(yearsAgo(13, 1))).expect(403);
-      expect(res.body.code).toBe("UNDER_MINIMUM_AGE");
+      expect(res.body.error.code).toBe("UNDER_MINIMUM_AGE");
       const rows = await superPool.query('SELECT 1 FROM "AuthIdentity" WHERE subject = $1', [a.id]);
       expect(rows.rowCount).toBe(0);
-      expect((await session(web).expect(200)).body.viewer).toBe("onboarding");
-      await as(web, http().post("/v1/onboarding")).send(body(yearsAgo(13))).expect(201);
+      expect((await session(web).expect(200)).body.data.viewer).toBe("onboarding");
+      await as(web, http().post("/v1/onboarding")).send(body(yearsAgo(13))).expect(200);
     });
 
     it("locks 13-17 until consent", async () => {
       const web = await webSignIn(account());
-      await as(web, http().post("/v1/onboarding")).send(body(yearsAgo(17, 1))).expect(201);
-      expect((await session(web).expect(200)).body).toMatchObject({ viewer: "locked", profile: { minor: true } });
+      await as(web, http().post("/v1/onboarding")).send(body(yearsAgo(17, 1))).expect(200);
+      expect((await session(web).expect(200)).body.data).toMatchObject({ viewer: "locked", actor: { displayName: "New Person" } });
     });
 
     it("needs a confirmed email address", async () => {
       const web = await webSignIn(account({ emailVerified: false }));
-      expect((await as(web, http().post("/v1/onboarding")).send(body()).expect(403)).body.code).toBe("EMAIL_NOT_VERIFIED");
+      expect((await as(web, http().post("/v1/onboarding")).send(body()).expect(403)).body.error.code).toBe("EMAIL_NOT_VERIFIED");
     });
 
     it("rejects bad usernames, names and dates", async () => {
@@ -569,12 +569,12 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const two = await webSignIn(account());
       const handle = newHandle();
       const results = await Promise.all([one, two].map((w) => as(w, http().post("/v1/onboarding")).send(body(yearsAgo(30), handle))));
-      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     });
 
     it("can't run twice for one account", async () => {
       const m = await member();
-      expect((await as(m, http().post("/v1/onboarding")).send(body()).expect(403)).body.code).toBe("NOT_ALLOWED");
+      expect((await as(m, http().post("/v1/onboarding")).send(body()).expect(403)).body.error.code).toBe("NOT_ALLOWED");
     });
 
     it("needs a session", async () => {
@@ -595,17 +595,17 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
 
     it("asks an older profile for its date of birth before anything else", async () => {
       const m = await legacyMember();
-      expect((await session(m).expect(200)).body.viewer).toBe("needs_age");
-      expect((await as(m, http().post("/v1/consent/accept")).send({ code: "ABCD-EFGH-JKMN", relationship: "parent" }).expect(403)).body.code).toBe("AGE_REQUIRED");
+      expect((await session(m).expect(200)).body.data.viewer).toBe("needs_age");
+      expect((await as(m, http().post("/v1/consent/accept")).send({ code: "ABCD-EFGH-JKMN", relationship: "parent" }).expect(403)).body.error.code).toBe("AGE_REQUIRED");
       await as(m, http().post("/v1/account/age")).send({ birthDate: yearsAgo(25) }).expect(200);
-      expect((await session(m).expect(200)).body.viewer).toBe("member");
+      expect((await session(m).expect(200)).body.data.viewer).toBe("member");
       await as(m, http().post("/v1/account/age")).send({ birthDate: yearsAgo(30) }).expect(403);
     });
 
     it("keeps an under-13 date, so the account stays closed", async () => {
       const m = await legacyMember();
-      expect((await as(m, http().post("/v1/account/age")).send({ birthDate: yearsAgo(10) }).expect(403)).body.code).toBe("UNDER_MINIMUM_AGE");
-      expect((await session(m).expect(200)).body.viewer).toBe("under_minimum_age");
+      expect((await as(m, http().post("/v1/account/age")).send({ birthDate: yearsAgo(10) }).expect(403)).body.error.code).toBe("UNDER_MINIMUM_AGE");
+      expect((await session(m).expect(200)).body.data.viewer).toBe("under_minimum_age");
       await as(m, http().post("/v1/account/age")).send({ birthDate: yearsAgo(30) }).expect(403);
       await as(m, http().post("/v1/consent/code")).expect(403);
       await as(m, http().post("/v1/auth/logout")).expect(200);
@@ -623,10 +623,10 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     it("gives a locked member a 7-day code; a new code replaces the old one", async () => {
       const child = await member(yearsAgo(15));
       const parent = await member(yearsAgo(40));
-      const first = (await as(child, http().post("/v1/consent/code")).expect(201)).body;
+      const first = (await as(child, http().post("/v1/consent/code")).expect(200)).body.data;
       expect(first.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
       expect(Date.parse(first.expiresAt) - now).toBe(7 * DAY);
-      const second = (await as(child, http().post("/v1/consent/code")).expect(201)).body;
+      const second = (await as(child, http().post("/v1/consent/code")).expect(200)).body.data;
       await as(parent, http().post("/v1/consent/accept")).send({ code: first.code, relationship: "parent" }).expect(400);
       await as(parent, http().post("/v1/consent/accept")).send({ code: second.code, relationship: "parent" }).expect(200);
       const stored = await superPool.query('SELECT "codeHash" FROM "GuardianConsentRequest" WHERE "childId" = $1', [child.id]);
@@ -635,13 +635,13 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
 
     it("is only for locked members", async () => {
       const adult = await member();
-      expect((await as(adult, http().post("/v1/consent/code")).expect(403)).body.code).toBe("NOT_ALLOWED");
+      expect((await as(adult, http().post("/v1/consent/code")).expect(403)).body.error.code).toBe("NOT_ALLOWED");
       await http().post("/v1/consent/code").expect(401);
     });
 
     it("limits codes to 5 an hour", async () => {
       const child = await member(yearsAgo(14));
-      for (let i = 0; i < 5; i++) await as(child, http().post("/v1/consent/code")).expect(201);
+      for (let i = 0; i < 5; i++) await as(child, http().post("/v1/consent/code")).expect(200);
       await as(child, http().post("/v1/consent/code")).expect(429);
     });
   });
@@ -651,26 +651,26 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
       const child = await member(yearsAgo(16));
       const parent = await member(yearsAgo(45));
       const blocked = await as(child, http().post("/v1/consent/accept")).send({ code: "ABCD-EFGH-JKMN", relationship: "parent" }).expect(403);
-      expect(blocked.body.code).toBe("GUARDIAN_CONSENT_REQUIRED");
-      const { code } = (await as(child, http().post("/v1/consent/code")).expect(201)).body;
+      expect(blocked.body.error.code).toBe("GUARDIAN_CONSENT_REQUIRED");
+      const { code } = (await as(child, http().post("/v1/consent/code")).expect(200)).body.data;
       const res = await as(parent, http().post("/v1/consent/accept")).send({ code: code.toLowerCase(), relationship: "guardian" }).expect(200);
-      expect(res.body.child).toEqual({ id: child.id, handle: child.handle, displayName: "Some One" });
-      expect((await session(child).expect(200)).body.viewer).toBe("member");
+      expect(res.body.data.child).toEqual({ id: child.id, handle: child.handle, displayName: "Some One" });
+      expect((await session(child).expect(200)).body.data.viewer).toBe("member");
       const other = await member(yearsAgo(50));
-      expect((await as(other, http().post("/v1/consent/accept")).send({ code, relationship: "parent" }).expect(400)).body.code).toBe("INVALID_CODE");
+      expect((await as(other, http().post("/v1/consent/accept")).send({ code, relationship: "parent" }).expect(400)).body.error.code).toBe("INVALID_CODE");
     });
 
     it("only an adult can consent", async () => {
       const { child: teen } = await consentedChild(); // a 15-year-old member now
       const child = await member(yearsAgo(14));
-      const { code } = (await as(child, http().post("/v1/consent/code")).expect(201)).body;
-      expect((await as(teen, http().post("/v1/consent/accept")).send({ code, relationship: "parent" }).expect(403)).body.code).toBe("ADULT_REQUIRED");
+      const { code } = (await as(child, http().post("/v1/consent/code")).expect(200)).body.data;
+      expect((await as(teen, http().post("/v1/consent/accept")).send({ code, relationship: "parent" }).expect(403)).body.error.code).toBe("ADULT_REQUIRED");
     });
 
     it("refuses an expired code", async () => {
       const child = await member(yearsAgo(15));
       const parent = await member(yearsAgo(40));
-      const { code } = (await as(child, http().post("/v1/consent/code")).expect(201)).body;
+      const { code } = (await as(child, http().post("/v1/consent/code")).expect(200)).body.data;
       now += 7 * DAY + 60_000;
       // Sign the parent in again: their web session ended after 7 days unused.
       const fresh = await webSignIn(parent.account);
@@ -693,8 +693,8 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     it("lets the guardian who consented withdraw it, locking the child again", async () => {
       const { child, parent } = await consentedChild();
       await as(parent, http().post("/v1/consent/withdraw")).send({ childId: child.id }).expect(200);
-      expect((await session(child).expect(200)).body.viewer).toBe("locked");
-      expect((await as(parent, http().post("/v1/consent/withdraw")).send({ childId: child.id }).expect(409)).body.code).toBe("CONFLICT");
+      expect((await session(child).expect(200)).body.data.viewer).toBe("locked");
+      expect((await as(parent, http().post("/v1/consent/withdraw")).send({ childId: child.id }).expect(409)).body.error.code).toBe("CONFLICT");
       const history = await superPool.query('SELECT granted FROM "AccountConsent" WHERE "childId" = $1 ORDER BY "createdAt"', [child.id]);
       expect(history.rows).toEqual([{ granted: true }, { granted: false }]);
     });
@@ -703,13 +703,13 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
   describe("GET /v1/consent", () => {
     it("shows a child their status, and a guardian the children they consented for", async () => {
       const child = await member(yearsAgo(15));
-      expect((await as(child, http().get("/v1/consent")).expect(200)).body.asChild).toEqual({ status: "none", pendingCodeExpiresAt: null });
-      await as(child, http().post("/v1/consent/code")).expect(201);
-      expect((await as(child, http().get("/v1/consent")).expect(200)).body.asChild.pendingCodeExpiresAt).not.toBeNull();
+      expect((await as(child, http().get("/v1/consent")).expect(200)).body.data.asChild).toEqual({ status: "none", pendingCodeExpiresAt: null });
+      await as(child, http().post("/v1/consent/code")).expect(200);
+      expect((await as(child, http().get("/v1/consent")).expect(200)).body.data.asChild.pendingCodeExpiresAt).not.toBeNull();
 
       const { child: c2, parent } = await consentedChild();
-      expect((await as(c2, http().get("/v1/consent")).expect(200)).body.asChild.status).toBe("granted");
-      expect((await as(parent, http().get("/v1/consent")).expect(200)).body).toEqual({
+      expect((await as(c2, http().get("/v1/consent")).expect(200)).body.data.asChild.status).toBe("granted");
+      expect((await as(parent, http().get("/v1/consent")).expect(200)).body.data).toEqual({
         asChild: null,
         asGuardian: [{ id: c2.id, handle: c2.handle, displayName: "Some One", consentActive: true }],
       });
@@ -722,8 +722,8 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     it("each session shows only its own person", async () => {
       const a = await member();
       const b = await member();
-      expect((await session(a).expect(200)).body.profile.id).toBe(a.id);
-      expect((await session(b).expect(200)).body.profile.id).toBe(b.id);
+      expect((await session(a).expect(200)).body.data.actor.id).toBe(a.id);
+      expect((await session(b).expect(200)).body.data.actor.id).toBe(b.id);
     });
 
     it("signing out ends only your own session", async () => {
@@ -737,10 +737,10 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
     it("someone else can't withdraw a guardian's consent or see the children they consented for", async () => {
       const { child, parent } = await consentedChild();
       const stranger = await member(yearsAgo(40));
-      expect((await as(stranger, http().post("/v1/consent/withdraw")).send({ childId: child.id }).expect(404)).body.code).toBe("NOT_FOUND");
-      expect((await as(stranger, http().get("/v1/consent")).expect(200)).body).toEqual({ asChild: null, asGuardian: [] });
-      expect((await session(child).expect(200)).body.viewer).toBe("member");
-      expect((await as(parent, http().get("/v1/consent")).expect(200)).body.asGuardian).toHaveLength(1);
+      expect((await as(stranger, http().post("/v1/consent/withdraw")).send({ childId: child.id }).expect(404)).body.error.code).toBe("NOT_FOUND");
+      expect((await as(stranger, http().get("/v1/consent")).expect(200)).body.data).toEqual({ asChild: null, asGuardian: [] });
+      expect((await session(child).expect(200)).body.data.viewer).toBe("member");
+      expect((await as(parent, http().get("/v1/consent")).expect(200)).body.data.asGuardian).toHaveLength(1);
     });
 
     it("in the database, a person sees only their own sessions, date of birth and consent codes", async () => {

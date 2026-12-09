@@ -30,4 +30,10 @@ export class RateLimiter {
     const count = await this.store.hit(`rl:${name}:${key}`, windowSeconds);
     if (count > limit) throw tooMany(message, windowSeconds);
   }
+
+  /** The old app's rateLimit(): any key, limit and window. Same default message. */
+  async hit(key: string, limit: number, windowSeconds: number, message = "You’re doing that too often. Try again in a moment."): Promise<void> {
+    const count = await this.store.hit(`rl:${key}`, windowSeconds);
+    if (count > limit) throw tooMany(message, windowSeconds);
+  }
 }

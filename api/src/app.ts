@@ -13,6 +13,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import express, { type ErrorRequestHandler } from "express";
 import helmet from "helmet";
 import { AppModule, type AppDeps } from "./app.module";
+import { requestId } from "./common/envelope";
 import type { Env } from "./config/env";
 
 export const BODY_LIMIT = "100kb";
@@ -20,16 +21,13 @@ export const BODY_LIMIT = "100kb";
 export type AppConfig = Pick<Env, "nodeEnv" | "corsOrigins">;
 
 /** Turns body-parser failures into short JSON errors instead of Express's HTML error page. */
-const bodyErrors: ErrorRequestHandler = (err: { type?: string; status?: number }, _req, res, next) => {
-  if (err?.type === "entity.too.large") {
-    res.status(413).json({ statusCode: 413, message: `Request body is larger than ${BODY_LIMIT}.` });
-  } else if (err?.type === "entity.parse.failed") {
-    res.status(400).json({ statusCode: 400, message: "Request body is not valid JSON." });
-  } else if (err?.type === "encoding.unsupported" || err?.type === "charset.unsupported") {
-    res.status(415).json({ statusCode: 415, message: "Unsupported body encoding." });
-  } else {
-    next(err);
-  }
+const bodyErrors: ErrorRequestHandler = (err: { type?: string; status?: number }, req, res, next) => {
+  const fail = (status: number, code: string, message: string) =>
+    res.status(status).json({ error: { code, message, requestId: (req as typeof req & { requestId?: string }).requestId } });
+  if (err?.type === "entity.too.large") fail(413, "PAYLOAD_TOO_LARGE", `Request body is larger than ${BODY_LIMIT}.`);
+  else if (err?.type === "entity.parse.failed") fail(400, "VALIDATION", "Request body must be JSON.");
+  else if (err?.type === "encoding.unsupported" || err?.type === "charset.unsupported") fail(415, "UNSUPPORTED_MEDIA", "Unsupported body encoding.");
+  else next(err);
 };
 
 export async function createApp(config: AppConfig, deps: AppDeps): Promise<NestExpressApplication> {
@@ -41,6 +39,7 @@ export async function createApp(config: AppConfig, deps: AppDeps): Promise<NestE
   });
 
   app.disable("x-powered-by");
+  app.use(requestId);
   app.use(
     helmet({
       contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },

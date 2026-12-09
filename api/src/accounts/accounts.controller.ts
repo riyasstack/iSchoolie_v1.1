@@ -7,6 +7,7 @@ import type { Request } from "express";
 import { z } from "zod";
 import { ZodPipe } from "../common/zod.pipe";
 import { ViewerService } from "../auth/viewer";
+import { Allow } from "../auth/access";
 import { ADULT_AGE } from "./age";
 import { AccountsService } from "./accounts.service";
 import { ConsentService, RELATIONSHIPS } from "./consent.service";
@@ -19,6 +20,7 @@ const acceptBody = z.strictObject({ code: z.string().min(12).max(20), relationsh
 const withdrawBody = z.strictObject({ childId: z.string().min(1).max(64) });
 
 @Controller("onboarding")
+@Allow("public")
 export class OnboardingController {
   constructor(
     @Inject(ViewerService) private readonly viewers: ViewerService,
@@ -46,6 +48,7 @@ export class OnboardingController {
 }
 
 @Controller("account")
+@Allow("public")
 export class AccountController {
   constructor(
     @Inject(ViewerService) private readonly viewers: ViewerService,
@@ -61,6 +64,7 @@ export class AccountController {
 }
 
 @Controller("consent")
+@Allow("public")
 export class ConsentController {
   constructor(
     @Inject(ViewerService) private readonly viewers: ViewerService,

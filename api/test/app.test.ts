@@ -120,7 +120,7 @@ describe("request bodies", () => {
   it("refuses JSON bodies over 100 KB with 413", async () => {
     const big = JSON.stringify({ text: "a".repeat(101 * 1024) });
     const res = await http().post("/v1/health").set("Content-Type", "application/json").send(big).expect(413);
-    expect(res.body).toEqual({ statusCode: 413, message: "Request body is larger than 100kb." });
+    expect(res.body).toEqual({ error: { code: "PAYLOAD_TOO_LARGE", message: "Request body is larger than 100kb.", requestId: res.headers["x-request-id"] } });
   });
 
   it("accepts a body just under the limit (then routing answers)", async () => {
@@ -130,7 +130,7 @@ describe("request bodies", () => {
 
   it("answers 400 for malformed JSON, without echoing it", async () => {
     const res = await http().post("/v1/health").set("Content-Type", "application/json").send('{"a":').expect(400);
-    expect(res.body).toEqual({ statusCode: 400, message: "Request body is not valid JSON." });
+    expect(res.body).toEqual({ error: { code: "VALIDATION", message: "Request body must be JSON.", requestId: res.headers["x-request-id"] } });
   });
 });
 

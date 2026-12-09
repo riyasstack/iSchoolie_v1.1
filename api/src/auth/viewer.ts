@@ -119,7 +119,7 @@ export class ViewerService {
 function stageError(kind: ViewerKind): ApiError {
   switch (kind) {
     case "onboarding":
-      return forbidden("ONBOARDING_REQUIRED", "Finish setting up your profile first.");
+      return forbidden("ONBOARDING_REQUIRED", "Finish setting up your profile to do that.");
     case "needs_age":
       return forbidden("AGE_REQUIRED", "Enter your date of birth first.");
     case "under_minimum_age":

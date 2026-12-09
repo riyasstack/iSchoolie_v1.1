@@ -74,7 +74,7 @@ export class AccountsService {
           const existing = await tx.select({ id: authIdentity.id }).from(authIdentity).where(eq(authIdentity.subject, v.session.subject)).limit(1);
           if (existing.length) throw conflict("This account already has a profile.");
           await tx.insert(user).values({ id: userId, workspaceId: this.workspaceId, handle, handleLower: handle.toLowerCase(), displayName, isSeedActor: false });
-          await tx.insert(preferences).values({ userId, workspaceId: this.workspaceId, updatedAt: toDb(now) });
+          await tx.insert(preferences).values({ userId, workspaceId: this.workspaceId, updatedAt: new Date(now) });
           await tx.insert(authIdentity).values({ id: newId(), provider: PROVIDER, subject: v.session.subject, userId, email: v.session.email || null });
           await tx.insert(accountPrivate).values({ userId, workspaceId: this.workspaceId, birthDate: input.birthDate });
           await tx.update(apiSession).set({ userId }).where(eq(apiSession.id, v.session.id));

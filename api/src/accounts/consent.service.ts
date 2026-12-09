@@ -24,7 +24,7 @@ import { ADULT_AGE, CONSENT_VERSION } from "./age";
 export const CONSENT_CODE_MS = 7 * 24 * 60 * 60 * 1000;
 export const RELATIONSHIPS = ["parent", "guardian"] as const;
 
-const badCode = () => new ApiError(400, "INVALID_CODE", "That code isn't valid. Check it, or ask for a new one.");
+const badCode = () => new ApiError("INVALID_CODE", "That code isn't valid. Check it, or ask for a new one.");
 
 @Injectable()
 export class ConsentService {
@@ -51,7 +51,7 @@ export class ConsentService {
   async accept(guardian: WithProfile, code: string, relationship: (typeof RELATIONSHIPS)[number]) {
     await this.limits.check("consentAccept", guardian.profile.id);
     if (guardian.profile.age === null || guardian.profile.age < ADULT_AGE) {
-      throw new ApiError(403, "ADULT_REQUIRED", `Only someone ${ADULT_AGE} or older can give consent.`);
+      throw new ApiError("ADULT_REQUIRED", `Only someone ${ADULT_AGE} or older can give consent.`);
     }
     const codeHash = hashHumanCode(code);
     const now = toDb(this.now());
@@ -95,7 +95,7 @@ export class ConsentService {
         .where(and(eq(accountConsent.childId, childId), eq(accountConsent.guardianId, guardianId), eq(accountConsent.granted, true)))
         .limit(1);
       // Rows of children you never consented for aren't visible: same answer as "nothing to withdraw".
-      if (!mine) throw new ApiError(404, "NOT_FOUND", "There's no consent of yours to withdraw.");
+      if (!mine) throw new ApiError("NOT_FOUND", "There's no consent of yours to withdraw.");
       if (!latest?.granted) throw conflict("Consent is already withdrawn.");
       await tx.insert(accountConsent).values({
         id: newId(),

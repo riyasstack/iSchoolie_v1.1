@@ -1,6 +1,5 @@
-import { BadRequestException } from "@nestjs/common";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { ZodPipe } from "../src/common/zod.pipe";
 
 const pipe = new ZodPipe(z.strictObject({ handle: z.string().min(4).max(15) }));
@@ -15,10 +14,11 @@ describe("ZodPipe", () => {
       pipe.transform({ handle: "ab", password: "hunter2-secret" });
       expect.unreachable();
     } catch (e) {
-      expect(e).toBeInstanceOf(BadRequestException);
-      const body = (e as BadRequestException).getResponse() as { issues: { path: string }[] };
-      expect(body.issues.map((i) => i.path).sort()).toEqual(["", "handle"]);
-      expect(JSON.stringify(body)).not.toContain("hunter2-secret");
+      // common/envelope.ts turns this into 400 VALIDATION with these paths as details.
+      expect(e).toBeInstanceOf(ZodError);
+      const issues = (e as ZodError).issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+      expect(issues.map((i) => i.path).sort()).toEqual(["", "handle"]);
+      expect(JSON.stringify(issues)).not.toContain("hunter2-secret");
     }
   });
 });
