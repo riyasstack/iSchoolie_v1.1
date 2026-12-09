@@ -10,6 +10,7 @@ import { ConsentService } from "./accounts/consent.service";
 import { AUTH_CONFIG, CLOCK, DB, WORKSPACE_ID } from "./app.tokens";
 import { AuthController } from "./auth/auth.controller";
 import { CoreRoutes } from "./social/routes/core.controller";
+import { PostRoutes } from "./social/routes/posts.controller";
 import { Runner } from "./social/scope";
 import { RateLimiter } from "./auth/rate-limit";
 import { SessionService } from "./auth/sessions.service";
@@ -50,7 +51,7 @@ export interface AccountsDeps {
 
 function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | "providers"> {
   return {
-    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes],
+    controllers: [AuthController, OnboardingController, AccountController, ConsentController, CoreRoutes, PostRoutes],
     providers: [
       { provide: AUTH_CONFIG, useValue: deps.auth },
       { provide: DB, useValue: deps.db },

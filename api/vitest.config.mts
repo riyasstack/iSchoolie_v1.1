@@ -9,5 +9,7 @@ export default defineConfig({
     environment: "node",
     // Integration tests share one database; run files one after another.
     fileParallelism: false,
+    // Parity tests send hundreds of requests to two APIs per test.
+    testTimeout: 120_000,
   },
 });

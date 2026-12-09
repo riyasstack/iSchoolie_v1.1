@@ -3,7 +3,7 @@
  * recipient's per-type preference when created, never notifies across a block, and is idempotent
  * via the dedupe key. Lists group likes/reposts by post and follows by day.
  */
-import { and, desc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import * as t from "../db/schema";
 import type { Tx } from "../db/tx";
 import type { NotificationGroupDTO, NotificationKind } from "@ischoolie/shared/types";
@@ -57,19 +57,23 @@ export async function notify(
   if (block) return;
   const pref = PREF_FOR[n.type];
   if (pref && prefs && prefs[pref] === false) return;
+  // No RETURNING: the row is the recipient's, so the person acting can create it but not read it back.
   const created = await db
     .insert(t.notification)
     .values({ id: newNotificationId(), workspaceId: ws, recipientId: n.recipientId, actorId: n.actorId, type: n.type, postId: n.postId ?? null, dedupeKey: n.dedupeKey })
-    .onConflictDoNothing()
-    .returning({ id: t.notification.id });
+    .onConflictDoNothing();
   // Only announce genuinely new events (retries hit the dedupe key and create nothing).
-  if (created.length) await publish({ type: "notification", ws, users: [n.recipientId] });
+  if (created.rowCount) await publish({ type: "notification", ws, users: [n.recipientId] });
 }
 
 const newNotificationId = () => crypto.randomUUID().replace(/-/g, "");
 
-export async function retractNotification(db: Tx, ws: string, dedupeKey: string) {
-  await db.delete(t.notification).where(and(eq(t.notification.workspaceId, ws), eq(t.notification.dedupeKey, dedupeKey)));
+/**
+ * Takes back a notification this person's action caused (an unlike, an unfollow). The row is the
+ * recipient's, so a database function does it: only notifications whose actor is the person asking.
+ */
+export async function retractNotification(db: Tx, _ws: string, dedupeKey: string) {
+  await db.execute(sql`SELECT rls.retract_notification(${dedupeKey})`);
 }
 
 const GROUPABLE = new Set<NotificationKind>(["LIKE", "REPOST", "FOLLOW"]);

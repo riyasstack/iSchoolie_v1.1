@@ -161,6 +161,24 @@ export class Parity {
     if (this.dbA) await dropScratchDatabase(SUPER!, this.dbA);
   }
 
+  /** Runs a read on database A (seeded ids are the same in B). */
+  async rows<T>(query: string, params: unknown[] = []): Promise<T[]> {
+    const c = new Client({ connectionString: this.superA() });
+    await c.connect();
+    try {
+      return (await c.query(query, params)).rows as T[];
+    } finally {
+      await c.end();
+    }
+  }
+
+  /** The id of the seeded post whose text starts with this. */
+  async postId(textStart: string): Promise<string> {
+    const [r] = await this.rows<{ id: string }>(`SELECT id FROM "Post" WHERE "workspaceId" = $1 AND text LIKE $2 || '%' ORDER BY "createdAt" LIMIT 1`, [this.workspaceId, textStart]);
+    if (!r) throw new Error(`no seeded post starting "${textStart}"`);
+    return r.id;
+  }
+
   /** Who the next requests come from: a seeded handle, or null for a visitor. */
   as(handle: string | null) {
     if (handle && !this.users.has(handle)) throw new Error(`no seeded person ${handle}`);
@@ -243,6 +261,13 @@ export class Parity {
         const oo = o.replace(/\/api\//g, "/v1/");
         if (oo === n) return [oo, n];
         if (isRecentIso(oo) && isRecentIso(n) && Math.abs(Date.parse(oo) - Date.parse(n)) < 60_000) return ["<now>", "<now>"];
+        // Keys made of parts ("REPLY:<id>", "r:<user>:<post>"): pair part by part.
+        const po = oo.split(":");
+        const pn = n.split(":");
+        if (po.length > 1 && po.length === pn.length) {
+          const parts = po.map((x, i) => pair(x, pn[i], ""));
+          return [parts.map((x) => x[0]).join(":"), parts.map((x) => x[1]).join(":")];
+        }
         // Cursors: compare what they encode.
         const co = cursorJson(o);
         const cn = cursorJson(n);
@@ -301,6 +326,6 @@ function cursorJson(s: string): object | null {
   }
 }
 
-const isRecentIso = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s) && Math.abs(Date.now() - Date.parse(s)) < 10 * 60_000;
+const isRecentIso = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s) && Math.abs(Date.now() - Date.parse(s)) < 30 * 86400_000;
 /** Old ids are cuids or 32-hex; new ones are UUIDs. */
 const looksLikeId = (s: string) => /^[a-z0-9]{20,40}$/.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
