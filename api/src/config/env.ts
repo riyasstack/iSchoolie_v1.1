@@ -14,6 +14,21 @@ export type Env = {
   databaseOwnerRole: string;
   valkeyUrl: string;
   corsOrigins: string[];
+  auth: AuthConfig;
+};
+
+/** Sign-in settings (Phase 3). */
+export type AuthConfig = {
+  workosClientId: string;
+  workosApiKey: string;
+  /** Where WorkOS sends people back: this API's /v1/auth/callback. */
+  workosRedirectUri: string;
+  /** Where people land after signing in on the web (the web app). */
+  webAppUrl: string;
+  /** The only addresses an app sign-in may hand its one-time code to (exact match). */
+  appRedirectUris: string[];
+  /** Behind Cloudflare: take the visitor's address from CF-Connecting-IP. Otherwise never trust headers for it. */
+  trustCloudflare: boolean;
 };
 
 export class EnvError extends Error {
@@ -41,7 +56,16 @@ const schema = z.object({
   DATABASE_OWNER_ROLE: z.string().regex(ROLE, "must be a PostgreSQL role name"),
   VALKEY_URL: z.string().min(1),
   CORS_ORIGINS: z.string().min(1),
+  WORKOS_CLIENT_ID: z.string().min(1),
+  WORKOS_API_KEY: z.string().min(1),
+  WORKOS_REDIRECT_URI: z.string().min(1),
+  WEB_APP_URL: z.string().min(1),
+  APP_REDIRECT_URIS: z.string().min(1),
+  TRUST_CLOUDFLARE: z.enum(["true", "false"]).default("false"),
 });
+
+/** The app's own scheme (iSchoolie's store builds) for app sign-in hand-offs. */
+const APP_SCHEME = /^ischoolie:\/\/[a-z0-9/_-]+$/;
 
 /** A serialized origin (scheme://host[:port]) or null when the text isn't one. */
 function toOrigin(text: string): string | null {
@@ -124,6 +148,33 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   }
   if (!origins.length && !problems.some((p) => p.startsWith("CORS_ORIGINS"))) problems.push("CORS_ORIGINS: no origins listed");
 
+  // ---- sign-in
+  const httpsOrLocal = (name: string, value: string): URL | null => {
+    if (!URL.canParse(value)) {
+      problems.push(`${name}: not a valid URL`);
+      return null;
+    }
+    const u = new URL(value);
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && !production && isLocalHost(u.hostname))) {
+      problems.push(`${name}: must use https${production ? "" : " (or http on localhost while developing)"}`);
+      return null;
+    }
+    if (u.username || u.password || u.hash) problems.push(`${name}: no credentials or #fragment allowed`);
+    return u;
+  };
+  const callback = httpsOrLocal("WORKOS_REDIRECT_URI", s.WORKOS_REDIRECT_URI);
+  if (callback && !callback.pathname.endsWith("/v1/auth/callback")) problems.push("WORKOS_REDIRECT_URI: must be this API's /v1/auth/callback address");
+  const webApp = httpsOrLocal("WEB_APP_URL", s.WEB_APP_URL);
+  const corsBroken = problems.some((p) => p.startsWith("CORS_ORIGINS"));
+  if (webApp && !corsBroken && !origins.includes(webApp.origin)) problems.push("WEB_APP_URL: its origin must be listed in CORS_ORIGINS");
+  const appRedirects: string[] = [];
+  for (const raw of s.APP_REDIRECT_URIS.split(",").map((x) => x.trim()).filter(Boolean)) {
+    if (APP_SCHEME.test(raw)) appRedirects.push(raw);
+    else if (httpsOrLocal("APP_REDIRECT_URIS", raw)) appRedirects.push(new URL(raw).toString());
+  }
+  if (!appRedirects.length && !problems.some((p) => p.startsWith("APP_REDIRECT_URIS"))) problems.push("APP_REDIRECT_URIS: none listed");
+  if (production && s.WORKOS_API_KEY.startsWith("sk_test_")) problems.push("WORKOS_API_KEY: a WorkOS staging key; production needs the production environment's key");
+
   if (problems.length) throw new EnvError(problems);
   return {
     nodeEnv: s.NODE_ENV,
@@ -133,5 +184,13 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     databaseOwnerRole: s.DATABASE_OWNER_ROLE,
     valkeyUrl: s.VALKEY_URL,
     corsOrigins: [...new Set(origins)],
+    auth: {
+      workosClientId: s.WORKOS_CLIENT_ID,
+      workosApiKey: s.WORKOS_API_KEY,
+      workosRedirectUri: s.WORKOS_REDIRECT_URI,
+      webAppUrl: s.WEB_APP_URL.replace(/\/+$/, ""),
+      appRedirectUris: [...new Set(appRedirects)],
+      trustCloudflare: s.TRUST_CLOUDFLARE === "true",
+    },
   };
 }

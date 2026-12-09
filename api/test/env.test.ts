@@ -7,12 +7,20 @@ const good = {
   DATABASE_OWNER_ROLE: "ischoolie_owner",
   VALKEY_URL: "redis://default:Hy3nQ8wPz5Rt2Lm6@127.0.0.1:6379",
   CORS_ORIGINS: "http://localhost:8081",
+  WORKOS_CLIENT_ID: "client_01JTESTCLIENT",
+  WORKOS_API_KEY: "sk_test_fakekey",
+  WORKOS_REDIRECT_URI: "http://localhost:3000/v1/auth/callback",
+  WEB_APP_URL: "http://localhost:8081",
+  APP_REDIRECT_URIS: "ischoolie://auth",
 };
 const prod = {
   ...good,
   NODE_ENV: "production",
   DATABASE_URL: "postgresql://ischoolie_app:Zq8v2Lr9TnWm4Kx7@postgres:5432/ischoolie",
   CORS_ORIGINS: "https://app.ischoolie.in,https://admin.ischoolie.in",
+  WORKOS_API_KEY: "prod-key-for-tests-only",
+  WORKOS_REDIRECT_URI: "https://api.ischoolie.in/v1/auth/callback",
+  WEB_APP_URL: "https://app.ischoolie.in",
 };
 
 function problems(source: Record<string, string | undefined>): string[] {
@@ -79,14 +87,52 @@ describe("settings", () => {
   });
 
   it("refuses origins with paths or wildcards", () => {
-    expect(problems({ ...good, CORS_ORIGINS: "https://app.ischoolie.in/home" })).toHaveLength(1);
-    expect(problems({ ...good, CORS_ORIGINS: "https://*.ischoolie.in" })).toHaveLength(1);
+    expect(problems({ ...good, CORS_ORIGINS: "http://localhost:8081,https://app.ischoolie.in/home" })).toHaveLength(1);
+    expect(problems({ ...good, CORS_ORIGINS: "http://localhost:8081,https://*.ischoolie.in" })).toHaveLength(1);
     expect(problems({ ...good, CORS_ORIGINS: " , " })).toEqual(["CORS_ORIGINS: no origins listed"]);
   });
 
   it("checks URL schemes", () => {
     expect(problems({ ...good, DATABASE_URL: "mysql://u:Zq8v2Lr9TnWm4Kx7@h/db" })).toContain("DATABASE_URL: must start with postgres:// or postgresql://");
     expect(problems({ ...good, VALKEY_URL: "http://default:Hy3nQ8wPz5Rt2Lm6@h:6379" })).toContain("VALKEY_URL: must start with redis:// or rediss://");
+  });
+
+  describe("sign-in settings", () => {
+    it("reads them, trimming the web app's trailing slash; Cloudflare headers off by default", () => {
+      const env = loadEnv({ ...good, WEB_APP_URL: "http://localhost:8081/", APP_REDIRECT_URIS: "ischoolie://auth, https://app.ischoolie.in/auth/app" });
+      expect(env.auth).toEqual({
+        workosClientId: "client_01JTESTCLIENT",
+        workosApiKey: "sk_test_fakekey",
+        workosRedirectUri: "http://localhost:3000/v1/auth/callback",
+        webAppUrl: "http://localhost:8081",
+        appRedirectUris: ["ischoolie://auth", "https://app.ischoolie.in/auth/app"],
+        trustCloudflare: false,
+      });
+      expect(loadEnv({ ...good, TRUST_CLOUDFLARE: "true" }).auth.trustCloudflare).toBe(true);
+      expect(problems({ ...good, TRUST_CLOUDFLARE: "yes" })).toHaveLength(1);
+    });
+
+    it("sends WorkOS back only to this API's callback, over https outside local development", () => {
+      expect(problems({ ...good, WORKOS_REDIRECT_URI: "http://localhost:3000/elsewhere" })).toEqual(["WORKOS_REDIRECT_URI: must be this API's /v1/auth/callback address"]);
+      expect(problems({ ...good, WORKOS_REDIRECT_URI: "http://api.ischoolie.in/v1/auth/callback" })).toHaveLength(1);
+      expect(problems({ ...prod, WORKOS_REDIRECT_URI: "http://localhost:3000/v1/auth/callback" })).toHaveLength(1);
+    });
+
+    it("needs the web app to be an allowed origin", () => {
+      expect(problems({ ...good, WEB_APP_URL: "http://localhost:3001" })).toEqual(["WEB_APP_URL: its origin must be listed in CORS_ORIGINS"]);
+    });
+
+    it("allows only the app's own scheme or https for app returns", () => {
+      expect(problems({ ...good, APP_REDIRECT_URIS: "otherapp://auth" })).toHaveLength(1);
+      expect(problems({ ...good, APP_REDIRECT_URIS: "javascript:alert(1)" })).toHaveLength(1);
+      expect(problems({ ...prod, APP_REDIRECT_URIS: "http://app.ischoolie.in/auth" })).toHaveLength(1);
+    });
+
+    it("refuses a WorkOS staging key in production", () => {
+      expect(problems({ ...prod, WORKOS_API_KEY: "sk_test_fakekey" })).toEqual([
+        "WORKOS_API_KEY: a WorkOS staging key; production needs the production environment's key",
+      ]);
+    });
   });
 
   it("recognises placeholders but not real values", () => {

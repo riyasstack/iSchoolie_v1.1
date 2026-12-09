@@ -11,13 +11,16 @@
     "start": "node --env-file-if-exists=../.env dist/main.js",
     "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
     "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate.ts",
+    "db:bootstrap": "tsx --env-file-if-exists=../.env src/db/bootstrap.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "tsx scripts/check-schema-drift.ts"
   },
   "dependencies": {
+    "@ischoolie/shared": "workspace:*",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@workos-inc/node": "12.3.0",
     "drizzle-orm": "0.45.4",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
