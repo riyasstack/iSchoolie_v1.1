@@ -125,13 +125,36 @@ jobs:
         run: |
           node scripts/setup-local.mjs
           set -a; . ./.env; set +a
-          for v in "$POSTGRES_PASSWORD" "$OWNER_DB_PASSWORD" "$APP_DB_PASSWORD" "$VALKEY_PASSWORD"; do echo "::add-mask::$v"; done
+          for v in "$POSTGRES_PASSWORD" "$OWNER_DB_PASSWORD" "$APP_DB_PASSWORD" "$VALKEY_PASSWORD" "$DEMO_SEED_DB_PASSWORD"; do echo "::add-mask::$v"; done
+
+      # The parity tests run the old API (web/) in-process next to the new one.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The old app's packages and Prisma client (for the parity tests)
+        working-directory: web
+        env:
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:1/unused
+        run: npm ci
 
       - name: Start PostgreSQL 17 and Valkey (docker-compose.yml)
         run: docker compose up -d --wait
 
-      - name: Apply the migrations (as the owner role)
-        run: pnpm --filter @ischoolie/api db:migrate
+      - name: Apply the migrations (as the owner role), to the real and the demo database
+        run: |
+          pnpm --filter @ischoolie/api db:migrate
+          pnpm --filter @ischoolie/api db:migrate:demo
+
+      - name: The demo seed role can't connect to the real database
+        run: |
+          set -a; . ./.env; set +a
+          if docker compose exec -T postgres psql "postgresql://ischoolie_demo_seed:$DEMO_SEED_DB_PASSWORD@127.0.0.1:5432/ischoolie" -c "SELECT 1" 2>&1 | tee "$RUNNER_TEMP/seed.txt"; then
+            echo "ischoolie_demo_seed connected to the real database"; exit 1
+          fi
+          grep -q "permission denied for database" "$RUNNER_TEMP/seed.txt"
+          docker compose exec -T postgres psql "postgresql://ischoolie_demo_seed:$DEMO_SEED_DB_PASSWORD@127.0.0.1:5432/ischoolie_demo" -c "SELECT 1" > /dev/null
 
       - name: Create the live workspace (as the owner role; a second run changes nothing)
         run: |
@@ -143,6 +166,7 @@ jobs:
           set -a; . ./.env; set +a
           export TEST_DATABASE_URL="$DATABASE_URL" TEST_OWNER_DATABASE_URL="$MIGRATION_DATABASE_URL" TEST_VALKEY_URL="$VALKEY_URL"
           export TEST_SUPERUSER_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/postgres"
+          export TEST_DEMO_SEED_PASSWORD="$DEMO_SEED_DB_PASSWORD"
           pnpm --filter @ischoolie/shared build
           pnpm --filter @ischoolie/api exec vitest run
 
@@ -163,6 +187,22 @@ jobs:
             sleep 1
           done
           cat "$RUNNER_TEMP/api.log"
+          exit 1
+
+      - name: The API starts in demo mode on the demo database and hands out a demo
+        run: |
+          node --env-file=.env --env-file=.env.demo api/dist/main.js > "$RUNNER_TEMP/demo.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/v1/health > /dev/null; then
+              token=$(curl -fsS -X POST http://127.0.0.1:3001/v1/app/demo | sed -n 's/.*"token":"\([A-Za-z0-9_-]*\)".*/\1/p')
+              curl -fsS -H "authorization: Bearer $token" http://127.0.0.1:3001/v1/session | grep -q '"mode":"demo"'
+              curl -fsS -H "authorization: Bearer $token" http://127.0.0.1:3001/v1/timeline/home | grep -q '"posts":\[{'
+              echo "demo mode works"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/demo.log"
           exit 1
 
       - name: Stop services

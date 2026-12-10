@@ -8,13 +8,14 @@ The API checks permissions in its code on every request. The database checks the
 by itself, so a bug in the API's code can't show one school's students to another school, or one
 person's messages to someone else.
 
-## The four roles
+## The five roles
 
 | Role | Who uses it | What it can do |
 |---|---|---|
 | `ischoolie_app` | The API, on every request | Read and write rows, only those the rules below allow. Can't create, change or drop tables. Every query stops after 5 seconds. |
 | `ischoolie_owner` | Migrations only (`pnpm --filter @ischoolie/api db:migrate`) | Owns the tables. Even it sees no rows (the rules are *forced* on the owner too). |
 | `ischoolie_rls` | Nobody logs in as it | Owns the small lookup functions the rules call ("is this person staff here?"). |
+| `ischoolie_demo_seed` | Demo mode only | Fills, resets and deletes the fictional demo workspaces, so it gets past the rules below. It can connect to the demo database (`ischoolie_demo`) and nothing else: the real database never lets it in. |
 | `postgres` | Emergencies, restores, test setup | Everything. Never given to an app. |
 
 The API refuses to start if it is connected as anything stronger than `ischoolie_app`.
@@ -99,7 +100,20 @@ A few things happen before someone is known or connected. Each one opens exactly
 
 **History can't be rewritten.** Audit, consent and verification history can only be added to.
 `UPDATE`, `DELETE` and `TRUNCATE` are refused for every role, the superuser included. So an
-institution, guardian link or workspace that has history can't be deleted either. (What a
+institution, guardian link or workspace that has history can't be deleted either. One exception:
+in the demo database, `ischoolie_demo_seed` deletes expired demo workspaces (fictional data) with
+their history. That role can't connect to the real database.
+
+**Added in Phase 4** (`0004_phase4_functions.sql`):
+- Undoing a like, repost or follow takes back the notification it caused, through a small
+  function that deletes only notifications you caused (`rls.retract_notification`). You still
+  can't read other people's notifications.
+- You may turn post alerts on or off only for people you follow, and change nothing else about a
+  follow.
+- Someone becomes your follower only by following you, or by you accepting their request.
+- An applicant's "is this institution already on iSchoolie?" check finds suspended institutions
+  too, through a function that returns only the name, city and website of at most five exact
+  matches (`rls.similar_institutions`). (What a
 deletion request under DPDP does with this history is a Phase 8 question for a lawyer.)
 
 ## Where to find it
@@ -111,7 +125,7 @@ deletion request under DPDP does with this history is a Phase 8 question for a l
 | Every rule above | `api/drizzle/0001_row_level_security.sql`, `0003_accounts_security.sql` |
 | Who is asking (`withActor`) | `api/src/db/tx.ts` |
 | Running migrations (owner role only) | `api/src/db/migrate.ts` |
-| Database roles | `docker/postgres/roles.sql`, `docker/postgres/database.sql` |
+| Database roles | `docker/postgres/roles.sql`, `docker/postgres/database.sql`, `docker/postgres/demo-database.sql` |
 
 ## How it is tested
 
@@ -145,8 +159,10 @@ The tests run against a real PostgreSQL, as the real app role, in a fresh databa
   - A class teacher reviewing a claim sees roster matches only within their own class.
   - Relations between tables need writing by hand with both key columns. The generated ones were
     wrong, so they were not kept.
-- **Phase 4 (demo):** demo mode gets its own database with its own role. In this database the app
-  role can't read demo sessions at all.
+- **Phase 4 (demo), done:** demo mode has its own database (`ischoolie_demo`, the same migrations)
+  and its own role. Requests there still run as the app role under these rules; the app role can't
+  read demo sessions in either database. `api/test/demo.test.ts` checks the seed role can't
+  connect to a real database.
 - **Phase 5 (jobs):** background work that acts for many people (cleanup, purges) gets its own
   database role and rules. The job queue and rate-limit tables are open to the app role until
   pg-boss and Valkey replace them.
