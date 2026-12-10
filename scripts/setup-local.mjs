@@ -37,7 +37,7 @@ DEMO_MIGRATION_DATABASE_URL=postgresql://ischoolie_owner:${owner}@127.0.0.1:${po
 /** .env.demo: read after .env by "dev:demo", so these win. */
 function writeDemoFile(env) {
   if (existsSync(demoTarget)) return;
-  const v = (name) => new RegExp(`^${name}=(.*)$`, "m").exec(env)?.[1] ?? "";
+  const v = (name) => env.split(/\r?\n/).find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
   const port = v("POSTGRES_PORT") || pgPort;
   writeFileSync(
     demoTarget,

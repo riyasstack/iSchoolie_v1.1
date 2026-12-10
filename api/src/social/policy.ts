@@ -73,10 +73,22 @@ export function filteredFromNotifications(v: ViewerGraph, actorId: string, textL
   return v.mutedWords.some((w) => w.inNotifications && matches(textLower, w.phraseLower));
 }
 
-function matches(textLower: string, phraseLower: string): boolean {
+const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
+
+/**
+ * Whether a muted phrase appears in the text as whole words, not inside a longer word (in any
+ * alphabet). Hashtags and handles match anywhere. Same results as the old app's regular
+ * expression, without building one from what people type.
+ */
+export function matches(textLower: string, phraseLower: string): boolean {
   if (phraseLower.startsWith("#") || phraseLower.startsWith("@")) return textLower.includes(phraseLower);
-  const escaped = phraseLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, "u").test(textLower);
+  for (let i = textLower.indexOf(phraseLower); i !== -1; i = textLower.indexOf(phraseLower, i + 1)) {
+    const before = i === 0 ? "" : Array.from(textLower.slice(Math.max(0, i - 2), i)).pop()!;
+    const end = i + phraseLower.length;
+    const after = end >= textLower.length ? "" : String.fromCodePoint(textLower.codePointAt(end)!);
+    if (!WORD_CHAR.test(before) && !WORD_CHAR.test(after)) return true;
+  }
+  return false;
 }
 
 export interface RootLike {
