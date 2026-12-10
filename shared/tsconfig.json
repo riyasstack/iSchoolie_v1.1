@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // URL is a global in browsers, React Native and Node alike.
+    "lib": ["es2023", "dom"],
+    "types": [],
+    // These files must stay identical to web/src/shared until web/ retires, and two lines in
+    // format.ts don't pass this check yet. Turn it on (and fix them) once web/ is gone.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src"]
+}

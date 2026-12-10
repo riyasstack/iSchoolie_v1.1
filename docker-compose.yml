@@ -1,0 +1,68 @@
+# Local development services: PostgreSQL 17 and Valkey.
+#
+#   pnpm setup      once: writes .env with random passwords
+#   pnpm db:up      starts both and waits until they are healthy
+#   pnpm db:down    stops them (the data stays in Docker volumes)
+#
+# Both listen on 127.0.0.1 only, so nothing else on your network can reach them. Passwords come
+# from .env, which is never committed. The roles are created on first start from
+# docker/postgres/roles.sql and database.sql; changing a password later means creating the
+# volume again. Tables come from the API's migrations: pnpm --filter @ischoolie/api db:migrate
+# Production uses its own compose file (Phase 9) with no published ports at all.
+
+name: ischoolie
+
+services:
+  postgres:
+    image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run "pnpm setup" first to create .env}
+      POSTGRES_DB: ischoolie
+      # PostgreSQL's own C.UTF-8 collation: text sorts the same on every operating system and
+      # image (Alpine's C library can't sort by language rules anyway).
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --auth-host=scram-sha-256
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?Run "pnpm setup" first to create .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Run "pnpm setup" first to create .env}
+      DEMO_SEED_DB_PASSWORD: ${DEMO_SEED_DB_PASSWORD:?Run "pnpm setup" first to create .env}
+      TZ: UTC
+    command: ["postgres", "-c", "timezone=UTC", "-c", "password_encryption=scram-sha-256", "-c", "log_connections=on"]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/roles.sql:/opt/ischoolie/roles.sql:ro
+      - ./docker/postgres/database.sql:/opt/ischoolie/database.sql:ro
+      - ./docker/postgres/demo-database.sql:/opt/ischoolie/demo-database.sql:ro
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ischoolie"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:9.0.8-alpine3.24@sha256:872ac731782f040b1ce95c35b67e48bdcaaee7f229a314378e3124877940803a
+    restart: unless-stopped
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Run "pnpm setup" first to create .env}
+    # The password is read from the environment inside the container, not written in this file.
+    command: ["sh", "-c", 'exec valkey-server --requirepass "$$VALKEY_PASSWORD" --appendonly yes --protected-mode yes']
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - valkeydata:/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", 'VALKEYCLI_AUTH="$$VALKEY_PASSWORD" REDISCLI_AUTH="$$VALKEY_PASSWORD" valkey-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  valkeydata:
