@@ -16,13 +16,15 @@ export interface WorkosAccount {
 
 export interface WorkosPort {
   /** Where to send the browser to sign in (AuthKit's hosted pages), with PKCE. */
-  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: "sign-up" | "sign-in" }): string;
+  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: "sign-up" | "sign-in"; maxAgeSeconds?: number; loginHint?: string }): string;
   /** Swaps the code WorkOS sent back for the verified account. */
   authenticate(code: string, codeVerifier: string): Promise<WorkosAccount>;
   /** Whether WorkOS ended this session (sign-out elsewhere, password reset, suspension). */
   sessionRevoked(userId: string, sessionId: string): Promise<boolean>;
   /** WorkOS's sign-out page for a session, returning to our web app. */
   logoutUrl(sessionId: string, returnTo: string): string;
+  /** A one-time link to WorkOS's page for setting a new password, for this account's email. */
+  passwordResetUrl(email: string): Promise<string>;
 }
 
 export const WORKOS = Symbol("WORKOS");
@@ -44,7 +46,7 @@ export class WorkosClient implements WorkosPort {
     this.workos = new WorkOS(config.apiKey, { clientId: config.clientId });
   }
 
-  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: "sign-up" | "sign-in" }) {
+  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: "sign-up" | "sign-in"; maxAgeSeconds?: number; loginHint?: string }) {
     return this.workos.userManagement.getAuthorizationUrl({
       provider: "authkit",
       clientId: this.config.clientId,
@@ -53,6 +55,9 @@ export class WorkosClient implements WorkosPort {
       codeChallenge: input.codeChallenge,
       codeChallengeMethod: "S256",
       ...(input.screenHint ? { screenHint: input.screenHint } : {}),
+      // Forces a fresh sign-in when the last one is older than this (password changes).
+      ...(input.maxAgeSeconds ? { maxAge: input.maxAgeSeconds } : {}),
+      ...(input.loginHint ? { loginHint: input.loginHint } : {}),
     });
   }
 
@@ -78,5 +83,9 @@ export class WorkosClient implements WorkosPort {
 
   logoutUrl(sessionId: string, returnTo: string) {
     return this.workos.userManagement.getLogoutUrl({ sessionId, returnTo });
+  }
+
+  async passwordResetUrl(email: string) {
+    return (await this.workos.userManagement.createPasswordReset({ email })).passwordResetUrl;
   }
 }

@@ -3,7 +3,7 @@
  * and must agree.
  *
  *   1. Database A is built by the migrations and filled by the old app's own demo seeder (the
- *      deterministic fixtures: 30 people, posts, follows, blocks, lists, messages…), as the live
+ *      deterministic fixtures: 27 people, posts, follows, blocks, lists, messages…), as the live
  *      workspace. Every seeded person gets an adult date of birth.
  *   2. Database B is a byte-for-byte copy of A (CREATE DATABASE … TEMPLATE).
  *   3. The old API's route table (web/src/server/api) runs in this process against A, as the
@@ -50,6 +50,7 @@ const noWorkos: WorkosPort = {
   authenticate: () => Promise.reject(new Error("not in parity tests")),
   sessionRevoked: async () => false,
   logoutUrl: () => "https://auth.invalid/logout",
+  passwordResetUrl: async () => "https://auth.invalid/reset",
 };
 
 export class Parity {

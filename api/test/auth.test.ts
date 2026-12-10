@@ -45,13 +45,15 @@ class FakeWorkos implements WorkosPort {
   down = false;
   checks = 0;
 
-  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: string }) {
+  authorizationUrl(input: { state: string; codeChallenge: string; screenHint?: string; maxAgeSeconds?: number; loginHint?: string }) {
     this.challenges.set(input.state, input.codeChallenge);
     const u = new URL("https://auth.workos.test/authorize");
     u.searchParams.set("state", input.state);
     u.searchParams.set("code_challenge", input.codeChallenge);
     u.searchParams.set("code_challenge_method", "S256");
     if (input.screenHint) u.searchParams.set("screen_hint", input.screenHint);
+    if (input.maxAgeSeconds) u.searchParams.set("max_age", String(input.maxAgeSeconds));
+    if (input.loginHint) u.searchParams.set("login_hint", input.loginHint);
     return u.toString();
   }
   /** The user signs in at WorkOS, which sends back a code for that sign-in. */
@@ -70,6 +72,10 @@ class FakeWorkos implements WorkosPort {
     this.checks++;
     if (this.down) throw new Error("WorkOS unreachable");
     return this.revoked.has(sessionId);
+  }
+  async passwordResetUrl(email: string) {
+    if (this.down) throw new Error("WorkOS unreachable");
+    return `https://auth.workos.test/reset?email=${encodeURIComponent(email)}`;
   }
   logoutUrl(sessionId: string, returnTo: string) {
     return `https://auth.workos.test/logout?session_id=${sessionId}&return_to=${encodeURIComponent(returnTo)}`;
@@ -475,6 +481,41 @@ describe.skipIf(!SUPER || !OWNER || !APP)("sign-in and accounts", () => {
 
     it("answers without a session too", async () => {
       expect((await http().post("/v1/auth/logout").expect(200)).body.data).toEqual({ logoutUrl: null });
+    });
+  });
+
+  // ------------------------------------------------------------------ POST /v1/auth/password
+  describe("POST /v1/auth/password", () => {
+    it("sends someone who signed in within 10 minutes to WorkOS's page for a new password", async () => {
+      const a = account();
+      const web = await webSignIn(a);
+      const res = await as(web, http().post("/v1/auth/password")).expect(303);
+      expect(res.headers.location).toBe(`https://auth.workos.test/reset?email=${encodeURIComponent(a.email)}`);
+    });
+
+    it("asks for a fresh sign-in first when the last one is older", async () => {
+      const a = account();
+      const web = await webSignIn(a);
+      now += 11 * 60_000;
+      workos.down = true; // no WorkOS session check in the way
+      const res = await as(web, http().post("/v1/auth/password")).expect(303);
+      const to = new URL(res.headers.location!);
+      expect(to.host).toBe("auth.workos.test");
+      expect(to.searchParams.get("max_age")).toBe("600");
+      expect(to.searchParams.get("login_hint")).toBe(a.email);
+      expect(cookiesOf(res)["__Host-isc_signin"]).toBeDefined();
+    });
+
+    it("needs a session, and refuses other sites", async () => {
+      expect((await http().post("/v1/auth/password").expect(303)).headers.location).toBe(`${WEB}/signin?next=${encodeURIComponent("/settings/account")}`);
+      const web = await webSignIn(account());
+      await as(web, http().post("/v1/auth/password")).set("origin", "https://evil.test").set("sec-fetch-site", "cross-site").expect(403);
+    });
+
+    it("says so when WorkOS can't be reached", async () => {
+      const web = await webSignIn(account());
+      workos.down = true;
+      expect((await as(web, http().post("/v1/auth/password")).expect(303)).headers.location).toBe(`${WEB}/settings/account?password=failed`);
     });
   });
 

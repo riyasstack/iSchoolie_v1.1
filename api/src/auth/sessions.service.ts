@@ -39,6 +39,8 @@ export interface SessionInfo {
   name: string;
   userId: string | null;
   workosSessionId: string | null;
+  /** When this session was created, i.e. when the person signed in (ms). */
+  signedInAt: number;
 }
 
 /** Timestamps are stored as UTC without a time zone ("2026-12-09 10:00:00.000"). */
@@ -179,7 +181,7 @@ export class SessionService {
         { sessionTokenHash: tokenHash },
       );
     }
-    return { id: s.id, kind: s.kind as SessionKind, subject: s.subject, email: s.email, emailVerified: s.emailVerified, name: s.name, userId, workosSessionId: s.workosSessionId };
+    return { id: s.id, kind: s.kind as SessionKind, subject: s.subject, email: s.email, emailVerified: s.emailVerified, name: s.name, userId, workosSessionId: s.workosSessionId, signedInAt: fromDb(s.createdAt) };
   }
 
   /** Ends the session behind this token (sign-out). Returns it, for the WorkOS sign-out link. */

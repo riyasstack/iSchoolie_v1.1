@@ -13,7 +13,7 @@ import { Body, Controller, Get, HttpCode, Inject, Post, Query, Req, Res } from "
 import type { Request, Response } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { AUTH_CONFIG } from "../app.tokens";
+import { AUTH_CONFIG, CLOCK } from "../app.tokens";
 import { ApiError, invalid } from "../common/api-error";
 import { ZodPipe } from "../common/zod.pipe";
 import type { AuthConfig } from "../config/env";
@@ -28,6 +28,8 @@ import { Allow } from "./access";
 import { WORKOS, type WorkosPort } from "./workos";
 
 const SIGN_IN_SECONDS = 600;
+/** How recent a sign-in must be to change the password without signing in again. */
+const RECENT_SIGN_IN_SECONDS = 600;
 
 type Pending =
   | { kind: "web"; verifier: string; next: string }
@@ -73,18 +75,41 @@ export class AuthController {
     @Inject(STORE) private readonly store: KeyValueStore,
     @Inject(RateLimiter) private readonly limits: RateLimiter,
     @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(CLOCK) private readonly now: () => number,
   ) {}
 
   private ip(req: Request) {
     return clientIp(req, this.config.trustCloudflare);
   }
 
-  private async start(res: Response, pending: Pending, screenHint: "sign-in" | "sign-up" | undefined) {
+  private async start(res: Response, pending: Pending, screenHint: "sign-in" | "sign-up" | undefined, extra: { maxAgeSeconds?: number; loginHint?: string } = {}, status = 302) {
     const state = newToken();
     await this.store.put(`signin:${hashToken(state)}`, JSON.stringify(pending), SIGN_IN_SECONDS);
     setSignInCookie(res, state, SIGN_IN_SECONDS * 1000);
     res.setHeader("Cache-Control", "no-store");
-    res.redirect(302, this.workos.authorizationUrl({ state, codeChallenge: pkceChallenge(pending.verifier), ...(screenHint ? { screenHint } : {}) }));
+    res.redirect(status, this.workos.authorizationUrl({ state, codeChallenge: pkceChallenge(pending.verifier), ...(screenHint ? { screenHint } : {}), ...extra }));
+  }
+
+  /**
+   * Change (or set) the password: WorkOS keeps passwords, so this hands the person to WorkOS's
+   * reset page for their own account. That skips the emailed link, so it needs a sign-in in the
+   * last 10 minutes; otherwise they sign in again first and come back to Settings. A reset ends
+   * every session of the account (WorkOS revokes them; ours follow within 5 minutes).
+   */
+  @Post("password")
+  async password(@Req() req: Request, @Res() res: Response) {
+    const back = (q: string) => res.redirect(303, `${this.config.webAppUrl}/settings/account${q}`);
+    const presented = presentedToken(req);
+    const session = presented ? await this.sessions.resolve(presented.token, presented.kind) : null;
+    if (!session) return res.redirect(303, `${this.config.webAppUrl}/signin?next=${encodeURIComponent("/settings/account")}`);
+    if (this.now() - session.signedInAt > RECENT_SIGN_IN_SECONDS * 1000) {
+      return this.start(res, { kind: "web", verifier: newToken(), next: "/settings/account?password=ready" }, "sign-in", { maxAgeSeconds: RECENT_SIGN_IN_SECONDS, loginHint: session.email || undefined }, 303);
+    }
+    try {
+      return res.redirect(303, await this.workos.passwordResetUrl(session.email));
+    } catch {
+      return back("?password=failed");
+    }
   }
 
   /** Web sign-in: off to WorkOS, then back to `next` in the web app. */
