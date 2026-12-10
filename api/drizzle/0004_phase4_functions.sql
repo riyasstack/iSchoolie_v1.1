@@ -57,3 +57,17 @@ REVOKE ALL ON FUNCTION rls.similar_institutions(text[], text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION rls.similar_institutions(text[], text) TO ischoolie_app;
 --> statement-breakpoint
 RESET ROLE;
+--> statement-breakpoint
+
+-- ============================================================================ demo workspaces
+-- History stays append-only for every role, with one exception: a session that signed in as
+-- ischoolie_demo_seed deletes expired demo workspaces (fictional data) in the demo database, the
+-- only database that role can connect to. In the real database nobody can delete history.
+-- (session_user, not current_user: a cascaded delete runs as the table's owner.)
+CREATE OR REPLACE FUNCTION public."reject_update"() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND session_user = 'ischoolie_demo_seed' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END $$;

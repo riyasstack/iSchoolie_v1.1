@@ -9,6 +9,10 @@
 --   ischoolie_rls    can't log in. Owns the few functions row-level security policies call to
 --                    look up memberships (they must read those tables unfiltered, or a policy
 --                    would depend on itself). Nobody uses it directly.
+--   ischoolie_demo_seed  fills, resets and deletes the fictional demo workspaces. It bypasses
+--                    row-level security (a demo workspace is 27 fictional people writing at once),
+--                    so it may connect to the demo database (ischoolie_demo) and nothing else:
+--                    the real database never grants it CONNECT (database.sql).
 --
 -- The superuser (postgres) is for emergencies, restores and test setup only, never for an app.
 
@@ -26,6 +30,10 @@ CREATE ROLE ischoolie_rls NOLOGIN
 -- Migrations (as the owner) create those functions and hand them to ischoolie_rls.
 GRANT ischoolie_rls TO ischoolie_owner WITH INHERIT FALSE, SET TRUE;
 
+CREATE ROLE ischoolie_demo_seed LOGIN PASSWORD :'demo_seed_password'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS NOINHERIT
+  CONNECTION LIMIT 10;
+
 -- Time limits for the app role: a slow or stuck query can't hold connections or locks for long.
 ALTER ROLE ischoolie_app SET statement_timeout = '5s';
 ALTER ROLE ischoolie_app SET lock_timeout = '3s';
@@ -35,6 +43,8 @@ ALTER ROLE ischoolie_owner SET lock_timeout = '10s';
 ALTER ROLE ischoolie_owner SET idle_in_transaction_session_timeout = '60s';
 -- All timestamps in UTC, like the old app.
 ALTER ROLE ischoolie_app SET timezone = 'UTC';
+ALTER ROLE ischoolie_demo_seed SET statement_timeout = '60s';
+ALTER ROLE ischoolie_demo_seed SET timezone = 'UTC';
 ALTER ROLE ischoolie_owner SET timezone = 'UTC';
 
 -- Nobody but the superuser connects to the maintenance databases.
