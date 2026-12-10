@@ -22,7 +22,7 @@
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
-    "@workos-inc/node": "12.3.0",
+    "@workos-inc/node": "12.4.1",
     "drizzle-orm": "0.45.4",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
