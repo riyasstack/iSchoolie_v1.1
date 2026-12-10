@@ -2,6 +2,7 @@
  * Applies pending migrations from api/drizzle/, as the owner role and never as anything else.
  *
  *   pnpm --filter @ischoolie/api db:migrate          (development, reads ../.env)
+ *   pnpm --filter @ischoolie/api db:migrate:demo     the demo database (DEMO_MIGRATION_DATABASE_URL)
  *   node dist/db/migrate.js                           (servers, after a backup: Phase 9)
  *
  * Needs MIGRATION_DATABASE_URL (the ischoolie_owner role) and DATABASE_OWNER_ROLE. All pending
@@ -47,10 +48,13 @@ async function appliedMigrations(client: Client): Promise<string[]> {
 }
 
 async function main() {
-  const url = process.env.MIGRATION_DATABASE_URL;
+  // --demo: the demo database (same migrations, its own URL), for demo mode.
+  const demo = process.argv.includes("--demo");
+  const name = demo ? "DEMO_MIGRATION_DATABASE_URL" : "MIGRATION_DATABASE_URL";
+  const url = process.env[name];
   const owner = process.env.DATABASE_OWNER_ROLE;
   if (!url || !owner) {
-    console.error("Set MIGRATION_DATABASE_URL (the owner role) and DATABASE_OWNER_ROLE. Run pnpm setup for local development.");
+    console.error(`Set ${name} (the owner role) and DATABASE_OWNER_ROLE. Run pnpm setup for local development.`);
     process.exit(1);
   }
   try {

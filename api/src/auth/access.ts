@@ -8,6 +8,9 @@
  *   @Allow("any")      like guest, and also open to under-13 accounts (GET /session: what stage am I at)
  *   @Allow("public")   no session needed or looked at (health, sign-in)
  *
+ * Demo mode (APP_MODE=demo) has no sign-in: every route but the public ones needs a demo session
+ * (cookie, or bearer token from the app), whose fictional person is a full member.
+ *
  * The handler receives the request's context with @Ctx(): the workspace, the person (or the
  * guest actor) and their stage. Services derive everything from it, never from input.
  */
@@ -24,6 +27,8 @@ import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { ApiError } from "../common/api-error";
 import { WORKSPACE_ID } from "../app.tokens";
+import { DemoService, type DemoSessionInfo } from "../demo/demo.service";
+import { bearerToken, DEMO_COOKIE, readCookie } from "./cookies";
 import type { SessionInfo } from "./sessions.service";
 import { ViewerService, type Profile, type ViewerKind } from "./viewer";
 
@@ -35,7 +40,7 @@ export const Allow = (level: AccessLevel) => SetMetadata(ACCESS, level);
 export const GUEST_ACTOR_ID = "guest";
 
 export interface Ctx {
-  mode: "live";
+  mode: "live" | "demo";
   workspace: { id: string };
   /** The person acting, or the guest actor for anyone without full access. */
   actor: { id: string; handle: string };
@@ -45,6 +50,8 @@ export interface Ctx {
   member: boolean;
   session: SessionInfo | null;
   profile: Profile | null;
+  /** Demo mode: the demo session (workspace, its expiry). Null in live mode. */
+  demo: DemoSessionInfo | null;
 }
 
 export type RequestWithCtx = Request & { ctx?: Ctx };
@@ -73,14 +80,20 @@ export class AccessGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Optional() @Inject(ViewerService) private readonly viewers?: ViewerService,
     @Optional() @Inject(WORKSPACE_ID) private readonly workspaceId?: string,
+    @Optional() @Inject(DemoService) private readonly demo?: DemoService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const level = this.reflector.getAllAndOverride<AccessLevel>(ACCESS, [context.getHandler(), context.getClass()]) ?? "member";
     if (level === "public") return true;
+    const req = context.switchToHttp().getRequest<RequestWithCtx>();
+    if (this.demo) {
+      const d = await this.demo.resolve(bearerToken(req) ?? readCookie(req, DEMO_COOKIE));
+      req.ctx = { mode: "demo", workspace: { id: d.workspace.id }, actor: d.actor, userId: d.actor.id, viewer: "member", member: true, session: null, profile: null, demo: d };
+      return true;
+    }
     if (!this.viewers || !this.workspaceId) throw new ApiError("AUTH_NOT_CONFIGURED", "Sign-in isn't set up on this server.");
 
-    const req = context.switchToHttp().getRequest<RequestWithCtx>();
     const v = await this.viewers.resolve(req);
     const isMember = v.kind === "member";
     if (!isMember && (level === "member" || (level === "guest" && v.kind === "under_minimum_age"))) throw refusal(v.kind);
@@ -95,6 +108,7 @@ export class AccessGuard implements CanActivate {
       member: isMember,
       session: v.kind === "guest" ? null : v.session,
       profile,
+      demo: null,
     };
     return true;
   }

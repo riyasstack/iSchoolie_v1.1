@@ -59,14 +59,18 @@ function sniff(buf: Buffer): { kind: "IMAGE" | "GIF" | "VIDEO"; mime: string } |
   return null;
 }
 
-/** Each member may store up to 300 MB in the shared network. */
+/** 300 MB of uploads: per member in the shared network, per workspace in a demo. */
 async function assertQuota(s: Scope, adding: number) {
+  const live = s.ctx.mode === "live";
   const [row] = await s.tx
     .select({ used: sum(t.mediaAsset.bytes) })
     .from(t.mediaAsset)
-    .where(and(eq(t.mediaAsset.workspaceId, s.ctx.workspace.id), eq(t.mediaAsset.ownerId, s.ctx.actor.id)));
+    .where(and(eq(t.mediaAsset.workspaceId, s.ctx.workspace.id), live ? eq(t.mediaAsset.ownerId, s.ctx.actor.id) : undefined));
   if (Number(row?.used ?? 0) + adding > 300 * 1024 * 1024) {
-    throw new ApiError("PAYLOAD_TOO_LARGE", "You’ve reached your 300 MB upload limit. Delete some uploads to add more.");
+    throw new ApiError(
+      "PAYLOAD_TOO_LARGE",
+      live ? "You’ve reached your 300 MB upload limit. Delete some uploads to add more." : "This demo workspace has reached its 300 MB storage limit. Delete some uploads or reset the demo.",
+    );
   }
 }
 

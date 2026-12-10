@@ -25,6 +25,8 @@ import { ViewerService } from "./auth/viewer";
 import { WORKOS, type WorkosPort } from "./auth/workos";
 import type { AuthConfig } from "./config/env";
 import type { Db } from "./db/client";
+import { DemoRoutes, type DemoWebConfig } from "./demo/demo.controller";
+import { DEMO_CONFIG, DEMO_WEB, DemoService, SEED_DB, type DemoConfig } from "./demo/demo.service";
 
 export const SHUTDOWN = Symbol("SHUTDOWN");
 
@@ -43,6 +45,20 @@ export interface AppDeps {
   shutdown?: Array<() => Promise<unknown>>;
   /** Sign-in and accounts. Left out by tests that only check the HTTP layer. */
   accounts?: AccountsDeps;
+  /** Demo mode instead (APP_MODE=demo): fictional workspaces, no sign-in. Never with `accounts`. */
+  demo?: DemoDeps;
+}
+
+export interface DemoDeps {
+  /** The demo database as the app role (requests, with row-level security). */
+  db: Db;
+  /** The demo database as ischoolie_demo_seed (filling, resetting and deleting workspaces). */
+  seedDb: Db;
+  store: KeyValueStore;
+  storage: FileStorage;
+  config: DemoConfig;
+  web: DemoWebConfig;
+  clock?: () => number;
 }
 
 export interface AccountsDeps {
@@ -78,6 +94,25 @@ function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | 
   };
 }
 
+/** The social and institution routes (same in both modes), plus the demo's own routes. */
+function demoParts(deps: DemoDeps): Pick<DynamicModule, "controllers" | "providers"> {
+  return {
+    controllers: [DemoRoutes, CoreRoutes, PostRoutes, UserRoutes, SearchRoutes, MessageRoutes, CollectionRoutes, MediaRoutes, InstitutionRoutes],
+    providers: [
+      { provide: DB, useValue: deps.db },
+      { provide: SEED_DB, useValue: deps.seedDb },
+      { provide: STORE, useValue: deps.store },
+      { provide: STORAGE, useValue: deps.storage },
+      { provide: CLOCK, useValue: deps.clock ?? Date.now },
+      { provide: DEMO_CONFIG, useValue: deps.config },
+      { provide: DEMO_WEB, useValue: deps.web },
+      RateLimiter,
+      DemoService,
+      Runner,
+    ],
+  };
+}
+
 /**
  * The root module. Dependencies come in from outside (main.ts in production, fakes in tests), so
  * nothing here opens a connection by itself. Every provider is injected by an explicit token.
@@ -85,7 +120,8 @@ function accountsParts(deps: AccountsDeps): Pick<DynamicModule, "controllers" | 
 @Module({})
 export class AppModule {
   static register(deps: AppDeps): DynamicModule {
-    const accounts = deps.accounts ? accountsParts(deps.accounts) : { controllers: [], providers: [] };
+    if (deps.accounts && deps.demo) throw new Error("Live and demo mode can't run in one process.");
+    const accounts = deps.accounts ? accountsParts(deps.accounts) : deps.demo ? demoParts(deps.demo) : { controllers: [], providers: [] };
     return {
       module: AppModule,
       controllers: [HealthController, ...(accounts.controllers ?? [])],

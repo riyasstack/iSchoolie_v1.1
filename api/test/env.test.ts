@@ -135,6 +135,43 @@ describe("settings", () => {
     });
   });
 
+  describe("demo mode (APP_MODE=demo)", () => {
+    const { WORKOS_CLIENT_ID: _a, WORKOS_API_KEY: _b, WORKOS_REDIRECT_URI: _c, APP_REDIRECT_URIS: _d, ...noSignIn } = good;
+    const demo = {
+      ...noSignIn,
+      APP_MODE: "demo",
+      DATABASE_URL: "postgresql://ischoolie_app:Zq8v2Lr9TnWm4Kx7@127.0.0.1:5432/ischoolie_demo",
+      DEMO_SEED_DATABASE_URL: "postgresql://ischoolie_demo_seed:Pw4Nc7Ks2Qd9Xb3M@127.0.0.1:5432/ischoolie_demo",
+    };
+
+    it("needs no sign-in settings, and has the demo defaults", () => {
+      const env = loadEnv(demo);
+      expect(env.mode).toBe("demo");
+      expect(env.demo).toEqual({ seedDatabaseUrl: demo.DEMO_SEED_DATABASE_URL, retentionDays: 7, provisionLimitPerHour: 20 });
+      expect(env.auth.webAppUrl).toBe("http://localhost:8081");
+      expect(env.auth.workosApiKey).toBe("");
+      expect(loadEnv(good).mode).toBe("live");
+      expect(loadEnv(good).demo).toBeNull();
+    });
+
+    it("needs the seed role's address, on the same database, signed in as ischoolie_demo_seed", () => {
+      expect(problems({ ...demo, DEMO_SEED_DATABASE_URL: undefined })).toEqual(["DEMO_SEED_DATABASE_URL: missing"]);
+      expect(problems({ ...demo, DEMO_SEED_DATABASE_URL: demo.DEMO_SEED_DATABASE_URL.replace("ischoolie_demo_seed", "ischoolie_owner") })).toEqual([
+        "DEMO_SEED_DATABASE_URL: must sign in as ischoolie_demo_seed",
+      ]);
+      expect(problems({ ...demo, DEMO_SEED_DATABASE_URL: demo.DEMO_SEED_DATABASE_URL.replace(/\/ischoolie_demo$/, "/ischoolie") })).toEqual([
+        "DEMO_SEED_DATABASE_URL: must be the same database as DATABASE_URL (the demo database)",
+      ]);
+      expect(problems({ ...demo, DEMO_SEED_DATABASE_URL: "postgresql://ischoolie_demo_seed:postgres@127.0.0.1:5432/ischoolie_demo" })).toHaveLength(1);
+    });
+
+    it("checks the demo limits", () => {
+      expect(loadEnv({ ...demo, DEMO_RETENTION_DAYS: "3", DEMO_PROVISION_LIMIT_PER_HOUR: "5" }).demo).toMatchObject({ retentionDays: 3, provisionLimitPerHour: 5 });
+      expect(problems({ ...demo, DEMO_RETENTION_DAYS: "0" })).toHaveLength(1);
+      expect(problems({ ...demo, APP_MODE: "staging" })).toContain('APP_MODE: Invalid option: expected one of "live"|"demo"');
+    });
+  });
+
   it("recognises placeholders but not real values", () => {
     for (const v of ["change-me", "CHANGEME", "replace-with-a-long-random-value", "<secret>", "your-key", "xxxx", "TODO"]) expect(isPlaceholder(v)).toBe(true);
     for (const v of ["Zq8v2Lr9TnWm4Kx7", "https://app.ischoolie.in", "ischoolie_owner"]) expect(isPlaceholder(v)).toBe(false);

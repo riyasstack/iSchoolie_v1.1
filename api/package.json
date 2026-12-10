@@ -10,7 +10,9 @@
     "test": "vitest run",
     "start": "node --env-file-if-exists=../.env dist/main.js",
     "dev": "tsx watch --env-file-if-exists=../.env src/main.ts",
+    "dev:demo": "tsx watch --env-file-if-exists=../.env --env-file-if-exists=../.env.demo src/main.ts",
     "db:migrate": "tsx --env-file-if-exists=../.env src/db/migrate.ts",
+    "db:migrate:demo": "tsx --env-file-if-exists=../.env src/db/migrate.ts --demo",
     "db:bootstrap": "tsx --env-file-if-exists=../.env src/db/bootstrap.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "tsx scripts/check-schema-drift.ts"

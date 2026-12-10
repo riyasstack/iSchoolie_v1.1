@@ -11,7 +11,7 @@ import { unreadNotificationCount } from "./notifications";
 import { unreadConversationCount } from "./messages";
 import type { Scope } from "./scope";
 
-/** How long demo workspaces were kept (the old DEMO_RETENTION_DAYS default); reported as before. */
+/** Live mode reports the old DEMO_RETENTION_DAYS default, as the old API did. */
 const RETENTION_DAYS = 7;
 
 export const DEFAULT_PREFERENCES: PreferencesDTO = {
@@ -66,15 +66,21 @@ export async function updatePreferences(s: Scope, patch: Partial<PreferencesDTO>
 }
 
 export async function getSession(s: Scope): Promise<SessionDTO> {
-  const [ws] = await s.tx.select({ createdAt: t.demoWorkspace.createdAt }).from(t.demoWorkspace).where(eq(t.demoWorkspace.id, s.ctx.workspace.id)).limit(1);
+  const demo = s.ctx.demo;
+  const [ws] = demo ? [demo.workspace] : await s.tx.select({ createdAt: t.demoWorkspace.createdAt }).from(t.demoWorkspace).where(eq(t.demoWorkspace.id, s.ctx.workspace.id)).limit(1);
   const common = {
-    mode: "live" as const,
+    mode: s.ctx.mode,
     viewer: s.ctx.viewer as SessionDTO["viewer"],
     account: s.ctx.session ? { email: s.ctx.session.email, emailVerified: s.ctx.session.emailVerified } : null,
-    authEnabled: true,
+    authEnabled: s.ctx.mode === "live",
     realtime: "off" as const,
-    workspace: { id: s.ctx.workspace.id, createdAt: (ws?.createdAt ?? new Date(0)).toISOString(), expiresAt: null, retentionDays: RETENTION_DAYS },
-    capabilities: { switchActor: false, resetWorkspace: false },
+    workspace: {
+      id: s.ctx.workspace.id,
+      createdAt: (ws?.createdAt ?? new Date(0)).toISOString(),
+      expiresAt: demo?.workspace.expiresAt?.toISOString() ?? null,
+      retentionDays: demo?.retentionDays ?? RETENTION_DAYS,
+    },
+    capabilities: { switchActor: !!demo, resetWorkspace: !!demo },
   };
   if (!s.ctx.member) {
     const p = s.ctx.profile;

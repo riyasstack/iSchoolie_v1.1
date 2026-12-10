@@ -48,21 +48,31 @@ async function seedFile(dir: string, key: string): Promise<StoredFile | null> {
   }
 }
 
+/** Workspace files live under ws/<workspace id>/; the key says whose file it is. */
+const WORKSPACE_KEY = /^ws\/([A-Za-z0-9_-]+)\//;
+
 export class DbFileStorage implements FileStorage {
+  /**
+   * workspaceId: the live workspace, for keys outside ws/<id>/. Demo mode passes null: there each
+   * request has its own workspace, and every key names it.
+   */
   constructor(
     private readonly db: Db,
-    private readonly workspaceId: string,
+    private readonly workspaceId: string | null,
     private readonly seedDir: string,
   ) {}
 
-  private run<T>(work: Parameters<typeof withActor<T>>[2]) {
-    return withActor(this.db, { workspaceId: this.workspaceId, userId: null }, work);
+  private run<T>(key: string, work: Parameters<typeof withActor<T>>[2]) {
+    const workspaceId = WORKSPACE_KEY.exec(key)?.[1] ?? this.workspaceId;
+    if (!workspaceId) throw new Error("storage key names no workspace");
+    // In the live database row-level security still refuses another workspace's key.
+    return withActor(this.db, { workspaceId, userId: null }, work);
   }
 
   async put(key: string, data: Buffer) {
     if (key.startsWith("seed/")) throw new Error("seed storage is read-only");
     validKey(key);
-    await this.run((tx) =>
+    await this.run(key, (tx) =>
       tx.execute(sql`
         INSERT INTO "StoredObject" ("key", "data", "size") VALUES (${key}, ${data}, ${data.length})
         ON CONFLICT ("key") DO UPDATE SET "data" = EXCLUDED."data", "size" = EXCLUDED."size", "createdAt" = CURRENT_TIMESTAMP`),
@@ -72,7 +82,7 @@ export class DbFileStorage implements FileStorage {
   async get(key: string): Promise<StoredFile | null> {
     if (key.startsWith("seed/")) return seedFile(this.seedDir, key);
     validKey(key);
-    const rows = (await this.run((tx) => tx.execute(sql`SELECT "size" FROM "StoredObject" WHERE "key" = ${key}`))).rows as { size: number }[];
+    const rows = (await this.run(key, (tx) => tx.execute(sql`SELECT "size" FROM "StoredObject" WHERE "key" = ${key}`))).rows as { size: number }[];
     const row = rows[0];
     if (!row) return null;
     const size = Number(row.size);
@@ -83,7 +93,7 @@ export class DbFileStorage implements FileStorage {
         let pos = range ? range.start : 0;
         const read = async (from: number, length: number) =>
           (
-            (await this.run((tx) => tx.execute(sql`SELECT substring("data" FROM ${from + 1}::int FOR ${length}::int) AS chunk FROM "StoredObject" WHERE "key" = ${key}`)))
+            (await this.run(key, (tx) => tx.execute(sql`SELECT substring("data" FROM ${from + 1}::int FOR ${length}::int) AS chunk FROM "StoredObject" WHERE "key" = ${key}`)))
               .rows as { chunk: Buffer }[]
           )[0];
         return Readable.from(
@@ -104,14 +114,14 @@ export class DbFileStorage implements FileStorage {
   async delete(key: string) {
     if (key.startsWith("seed/")) return;
     validKey(key);
-    await this.run((tx) => tx.execute(sql`DELETE FROM "StoredObject" WHERE "key" = ${key}`));
+    await this.run(key, (tx) => tx.execute(sql`DELETE FROM "StoredObject" WHERE "key" = ${key}`));
   }
 
   async deletePrefix(prefix: string) {
     if (!prefix || prefix.startsWith("seed/")) return;
     validKey(prefix);
     // The prefix is a path: "a/p" removes "a/p" and "a/p/…" but not "a/p2".
-    await this.run((tx) => tx.execute(sql`DELETE FROM "StoredObject" WHERE "key" = ${prefix} OR starts_with("key", ${prefix + "/"})`));
+    await this.run(prefix + "/", (tx) => tx.execute(sql`DELETE FROM "StoredObject" WHERE "key" = ${prefix} OR starts_with("key", ${prefix + "/"})`));
   }
 }
 

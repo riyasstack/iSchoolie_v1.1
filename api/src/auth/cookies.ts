@@ -11,6 +11,8 @@ import type { CookieOptions, Request, Response } from "express";
 
 export const SESSION_COOKIE = "__Host-isc_session";
 export const SIGN_IN_COOKIE = "__Host-isc_signin";
+/** Demo mode only (APP_MODE=demo): the visitor's demo session. Same rules as the session cookie. */
+export const DEMO_COOKIE = "__Host-isc_demo";
 
 const base: CookieOptions = { httpOnly: true, secure: true, path: "/" };
 
@@ -31,6 +33,9 @@ export function readCookie(req: Request, name: string): string | null {
 export const setSessionCookie = (res: Response, token: string, maxAgeMs: number) =>
   res.cookie(SESSION_COOKIE, token, { ...base, sameSite: "strict", maxAge: maxAgeMs });
 export const clearSessionCookie = (res: Response) => res.clearCookie(SESSION_COOKIE, { ...base, sameSite: "strict" });
+
+export const setDemoCookie = (res: Response, token: string, maxAgeMs: number) =>
+  res.cookie(DEMO_COOKIE, token, { ...base, sameSite: "strict", maxAge: maxAgeMs });
 
 export const setSignInCookie = (res: Response, state: string, maxAgeMs: number) =>
   res.cookie(SIGN_IN_COOKIE, state, { ...base, sameSite: "lax", maxAge: maxAgeMs });
