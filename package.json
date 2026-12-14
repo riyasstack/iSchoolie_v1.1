@@ -17,7 +17,7 @@
     "check:shared": "node scripts/check-shared-copy.mjs"
   },
   "devDependencies": {
-    "turbo": "^2.11.13",
-    "typescript": "6.0.3"
+    "turbo": "^2.11.14",
+    "typescript": "7.0.2"
   }
 }
