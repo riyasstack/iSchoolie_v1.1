@@ -45,7 +45,7 @@ services:
       retries: 20
 
   valkey:
-    image: valkey/valkey:9.0.8-alpine3.24@sha256:872ac731782f040b1ce95c35b67e48bdcaaee7f229a314378e3124877940803a
+    image: valkey/valkey:9.2.1-alpine3.24@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     restart: unless-stopped
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Run "pnpm setup" first to create .env}
