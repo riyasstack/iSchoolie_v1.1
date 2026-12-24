@@ -230,7 +230,7 @@ jobs:
 
       - name: OSV-Scanner (known vulnerabilities in app/, api/, shared/ packages; reviewed exceptions in osv-scanner.toml)
         if: ${{ !cancelled() }}
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
         with:
           scan-args: |-
             --config=osv-scanner.toml
@@ -239,7 +239,7 @@ jobs:
       - name: OSV-Scanner (web/, report only until it retires)
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
         with:
           scan-args: |-
             --lockfile=web/package-lock.json
